@@ -1,0 +1,28 @@
+# Synthetic student: a chain of 6 tasks (task k needs task k-1), plus 4 unlearnable
+# distractor tasks. Runs in seconds; use it to check a teacher before a real student.
+name: synthetic_chain
+domain:
+  kind: synthetic
+  student: {n_tasks: 6, distractors: 4, lr: 0.05, forgetting: 0.0005, cost_per_step: 100, train_score_trials: 10}
+target: 5           # last task of the chain (distractors come after it)
+budget: 6.0e+5
+eval_every: 12000
+n_eval: 100
+n_signal_eval: 20
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+        20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+teachers:
+  - {kind: fixed, task: 5, label: target-only}
+  - {kind: uniform}
+  - {kind: manual, threshold: 0.8, order: [0, 1, 2, 3, 4, 5], signal: train, label: manual (train)}
+  - {kind: exp3, gamma: 0.1, signal: train, label: exp3 (train)}
+  - {kind: exp3, gamma: 0.1, signal: self, label: exp3 (self)}
+  - {kind: exp3, gamma: 0.1, signal: target, label: exp3 (target)}
+  - {kind: exp3, gamma: 0.1, signal: mean, label: exp3 (mean)}
+  - {kind: exp3s, gamma: 0.1, alpha: 0.001, signal: train, label: exp3s (train)}
+  - {kind: online, lr: 0.1, epsilon: 0.1, signal: train, label: tscl-online (train)}
+  - {kind: thompson, window: 10, signal: train, label: tscl-sampling (train)}
+  - {kind: alp, signal: train, label: alp (train)}
+  - {kind: alp, signal: self, label: alp (self)}

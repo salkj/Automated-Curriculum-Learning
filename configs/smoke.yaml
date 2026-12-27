@@ -1,0 +1,9 @@
+# Seconds-long end-to-end check (used in CI).
+name: smoke
+domain: {kind: synthetic, student: {n_tasks: 4}}
+budget: 2.0e+4
+seeds: [0, 1, 2, 3, 4]
+teachers:
+  - {kind: uniform}
+  - {kind: exp3, signal: train}
+  - {kind: alp}
