@@ -2,9 +2,9 @@
 
 Usage: python scripts/thesis_revisit_figures.py RESULTS_DIR OUT_DIR
 
-For each experiment directory: mean target-score curve per teacher with a 95% bootstrap
+For each experiment directory: mean score curve (the config's primary metric) per teacher with a 95% bootstrap
 band over seeds (on a common budget grid, last observation carried forward), and a
-horizontal bar chart of target AUC with 95% CIs.
+horizontal bar chart of that metric's AUC with 95% CIs.
 """
 
 from __future__ import annotations
@@ -56,24 +56,29 @@ def main(root, out, only=None):
             r = json.loads(line)
             runs[r["teacher"]].append(r)
         teachers = list(runs)
-        # curves: at most 10 teachers, in config order
-        fig, ax = plt.subplots(figsize=(7.5, 4.5))
-        for i, t in enumerate(teachers[:10]):
-            g, ys = curves(runs[t], budget)
+        key = cfg.get("primary", "target")
+        aucs = {t: [run_metrics(r, budget, 0.8, key=key)["auc"] for r in runs[t]] for t in teachers}
+        stats = {t: bootstrap_ci(np.array(v)) for t, v in aucs.items()}
+        # curves: the (at most) 10 teachers with the highest AUC, always including uniform, in config order
+        top = set(sorted(teachers, key=lambda t: -stats[t][0])[:10])
+        if "uniform" in runs and "uniform" not in top:
+            top.remove(min(top, key=lambda t: stats[t][0]))
+            top.add("uniform")
+        fig, ax = plt.subplots(figsize=(9.5, 4.5))
+        for i, t in enumerate(t for t in teachers if t in top):
+            g, ys = curves(runs[t], budget, key=key)
             m, lo, hi = band(ys)
             ax.plot(g, m, color=PALETTE[i % 10], label=t, lw=1.6)
             ax.fill_between(g, lo, hi, color=PALETTE[i % 10], alpha=0.15, lw=0)
         ax.set_xlabel("budget (environment steps)" if "lockkey" in d.name else "budget (training examples)")
-        ax.set_ylabel("target score")
+        ax.set_ylabel("target score" if key == "target" else "mean score over tasks")
         ax.set_ylim(-0.02, 1.02)
-        ax.legend(fontsize=7, loc="upper left", frameon=False)
+        ax.legend(fontsize=8.5, loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False)
         ax.spines[["top", "right"]].set_visible(False)
         fig.tight_layout()
         fig.savefig(out / f"{d.name}_curves.png", dpi=160)
         plt.close(fig)
         # AUC bars
-        aucs = {t: [run_metrics(r, budget, 0.8)["auc"] for r in runs[t]] for t in teachers}
-        stats = {t: bootstrap_ci(np.array(v)) for t, v in aucs.items()}
         order = sorted(teachers, key=lambda t: stats[t][0])
         fig, ax = plt.subplots(figsize=(7.5, 0.35 * len(order) + 1.0))
         y = np.arange(len(order))
@@ -82,7 +87,7 @@ def main(root, out, only=None):
         hi = np.array([stats[t][2] for t in order])
         ax.barh(y, m, xerr=[m - lo, hi - m], color="#4a7ab8", ecolor="#333333", capsize=2, height=0.6)
         ax.set_yticks(y, order, fontsize=8)
-        ax.set_xlabel("target AUC (mean, 95% bootstrap CI)")
+        ax.set_xlabel(f"{'target' if key == 'target' else 'mean-over-tasks'} AUC (mean, 95% bootstrap CI)")
         ax.spines[["top", "right"]].set_visible(False)
         fig.tight_layout()
         fig.savefig(out / f"{d.name}_auc.png", dpi=160)

@@ -9,7 +9,10 @@ It started as the code for my MSc thesis (Computational Statistics and Machine
 Learning, UCL, 2018). The original notebooks, HTML exports and TSCL scripts are in the
 git history at `c7efdd6`. This version replaces them with a tested package, fixes bugs
 that affected the thesis results, and changes the evaluation methodology (both
-described below).
+described below). A revised edition of the thesis, with an audit of the 2018 code and
+the new experiments below, is in
+[salkj/msc_ucl_thesis](https://github.com/salkj/msc_ucl_thesis)
+(`Salkey-MSc-thesis-revised-2026.pdf`; the submitted 2018 PDF is kept unchanged).
 
 ## Quick start
 
@@ -65,30 +68,57 @@ Gridworld scores are normalised by the optimal policy's expected discounted retu
 | `target` | a fresh evaluation of the target task | `n_signal_eval` episodes |
 | `mean` | fresh evaluations of every task | `n_tasks × n_signal_eval` |
 
-## Bugs fixed from the thesis code
+## Defects in the 2018 code
 
-1. **The key never left the inventory.** The inventory was cleared only when an
-   episode's reward was exactly 100, so after the first pick-up the door stayed open
-   for every later episode and task, and the environment wasn't Markov in the agent's
-   state. The state is now `(row, col, has_key)`.
-2. **Reward farming.** Stepping on the key paid +10 every time and the door paid +5
-   every time, so "collect the key" tasks rewarded walking back and forth. Now the key
-   is collected once per episode and the door pays nothing.
-3. **Double Q-learning replay updated the wrong table.** In the B branch, replayed
-   updates wrote to `Q_A`. The non-double branch read a `Q_B` that didn't exist.
-4. **The "prediction gain" signals weren't gains.** The *before* evaluation was
-   commented out, so the signal was the score after training minus that task's
-   all-time average, and `PG` and `SPG` were the same code.
-5. **EXP3 / EXP3.S overflowed** on long runs, because multiplicative weights were never
-   normalised. The "pick every unvisited arm first" shortcut chose an arm with
-   probability 1 but importance-weighted its reward by the policy's probability.
-6. **The reward normaliser re-sorted the entire history** every step: quadratic time,
-   and slow to adapt.
-7. **The TSCL script didn't run.** It referenced deleted teacher classes, defaulted to
-   a policy that wasn't among its choices, and hard-coded the `MPG` signal. Its window
-   teacher never updated `chosen_action`, so every reward went to task 0. `UCB.reset`
-   referenced an undefined name.
-8. **No seeding anywhere.** Not NumPy, TensorFlow or the environments.
+An audit in December 2026 traced every thesis figure to the code that produced it, by
+matching image files byte for byte against the outputs saved in the old notebooks and
+HTML exports. The thesis was revised to match: see the revised thesis in
+[salkj/msc_ucl_thesis](https://github.com/salkj/msc_ucl_thesis), chapter "Revisiting the
+Experiments (2026)", which has the full table. In short:
+
+**In the code that produced the thesis figures** (`Experiments_Reward_Shaping/`, an older
+long-hallway version, a spiral HTML export, the Dirichlet notebooks and
+`TSCL_Salkey/addition`):
+
+1. **Long hallway: the student never learned from reaching a goal.** The episode
+   returned before the update for the goal transition. The shaping distances came from a
+   depth-first search, not shortest paths.
+2. **Positive shaping `R e^{-d}` paid on every step makes hovering next to a goal worth
+   more than reaching it**, and with the key held the door's +5 per entry beats the goal
+   even without shaping. Negative shaping makes bumping into a wall optimal.
+   `acl.domains.lockkey` reproduces this exactly (`LockKey.optimal_reaches_goal`).
+3. **Cumulative-reward plots measured task choice.** Rewards came from the evaluation
+   episode on the task the teacher chose, and goal values ranged from 1 to 100.
+4. **The teacher reward was |slope| of the last 5 raw returns**, not a before/after gain.
+   It scales with the goal value and is positive without learning. EXP3 got it unscaled
+   with unnormalised weights and overflowed (NaN) in the lock-and-key run.
+5. **Lock-and-key "MPG" always evaluated the key task** (it sampled from a one-element
+   list). The key persisted across episodes until the door goal; neither the student nor
+   the teacher observed it; evaluation episodes picked it up and used it up.
+6. **Decimal arithmetic** (`TSCL_Salkey/addition`, which *did* produce that thesis
+   section): the MPG reward, a mean slope over all nine tasks, barely depends on the task
+   trained, so the teachers' choices stayed near uniform; the "manual curriculum"
+   baseline was uniform sampling; one run per method, of different lengths.
+7. **Dirichlet task:** the ten tasks are time slices of one distribution, and the
+   "validation accuracy" compared predictions with the inputs on training data.
+8. **Tabular double Q-learning** replayed buffer B into `Q_A`.
+9. **1 to 5 repetitions** where the thesis says 10; no seeding; uncharged evaluations.
+
+**Only in the other legacy code** (`Experiments_No_Reward_Shaping/`, and paths of the
+TSCL script the thesis didn't use):
+
+- The key paid +10 on every visit and the door +5 on every entry; the inventory was
+  cleared only when an episode's reward was exactly 100.
+- The "prediction gain" was the score after training minus that task's running average
+  (the *before* evaluation was commented out), so `PG` and `SPG` were the same code.
+- The TSCL script crashes on its defaults (deleted teacher classes, a default policy not
+  among its choices, `UCB.reset` using an undefined name) and its window teacher never
+  updates `chosen_action`. None of this affected the thesis runs: they used
+  `--teacher window --policy exp3|reinforce` with the hard-coded MPG signal, under which
+  `chosen_action` is unused.
+
+This package fixes all of the above. The reward normaliser also no longer re-sorts the
+whole history every step, and EXP3 / EXP3.S keep log-weights and rescale rewards.
 
 ## Methodology changes
 
@@ -159,6 +189,49 @@ Holm-adjusted Wilcoxon p-value. `(train)` and `(self)` name the signal.
 | manual (train) | 0.131 [0.087, 0.180] | −0.320 | 2e-8 |
 | exp3 (target) / exp3 (mean) | 0.119 / 0.000 | −0.33 / −0.45 | 2e-8 |
 
+### Revisiting the thesis experiments (`configs/thesis_revisit/`, 30 seeds)
+
+`LockKey` reproduces the thesis' lock-and-key map, goals, goal values (key 10,
+distractors 1, door goal 100), discount, 234-step episodes and key mechanics. The
+target is the thesis' objective: key task, then door task, from the start without the
+key (score = product of the two scores).
+
+* **Thesis reward rules.** Value iteration shows that the optimal policy under the
+  thesis' positive shaping `R·e^{-d}` hovers next to each goal instead of reaching
+  it; negative shaping makes bumping a wall optimal; without shaping the `+5` door
+  reward makes walking along the door cells better than the door goal. Trained for
+  10⁶ steps, no teacher (oracle included) produced a student that reaches the key,
+  the door goal or the target: final scores 0.00 under both shapings.
+* **Why the thesis' teachers liked the key task.** Under the thesis rules, raw-reward
+  EXP3 puts 70% of its choices on the key task and raw REINFORCE 82%, while the
+  student learns nothing. With all goal values equal this falls to 55–58%; with
+  rescaled rewards EXP3 stays near uniform (29–30%). Reward scale and shaping, not
+  learning progress.
+* **Fixed rules, one Q-table for all goals** (`lockkey_teachers.yaml`, 15 teachers,
+  budget 10⁶ steps):
+
+  | teacher | target AUC | ΔAUC vs uniform | Holm p |
+  |---|---|---|---|
+  | oracle (key if no key, else door) | 0.934 [0.917, 0.948] | **+0.909** | 2e-5 |
+  | ctx alp (train) | 0.110 [0.059, 0.168] | +0.085 [0.034, 0.143] | 0.17 |
+  | tscl-sampling, ctx exp3, exp3, reinforce (self) | 0.032–0.036 | ≤ +0.011 | 1 |
+  | uniform | 0.025 [0.013, 0.039] | – | – |
+  | manual key→door | 0.023 | −0.002 | 1 |
+  | exp3 as in thesis (raw, window 5) | 0.011 | −0.014 | 0.24 |
+  | target-only (door) | 0.007 | −0.018 | 0.94 |
+
+  Sequencing matters enormously, but no learned teacher finds it: none differs from
+  uniform after Holm correction. The contextual ALP teacher (one copy per "holds the
+  key") is the closest and the only one whose choices clearly depend on the key.
+* **Task in the state** (`lockkey_task_in_state.yaml`): when the student observes
+  which task it is on, uniform sampling (0.941) is as good as the oracle (0.935) and
+  every teacher; EXP3 is slightly worse (−0.019, Holm p = 0.02). The curriculum only
+  mattered because the four goals shared, and overwrote, one value table.
+
+`python scripts/thesis_revisit_tables.py RESULTS_DIR` prints choice shares and final
+per-task scores; `scripts/thesis_revisit_figures.py` draws the curves and AUC bars used
+in the revised thesis.
+
 ### What this says about the thesis' methodology
 
 1. **The cost of measuring progress decides most comparisons.** With every evaluation
@@ -183,6 +256,11 @@ Holm-adjusted Wilcoxon p-value. `(train)` and `(self)` name the signal.
    budget, so the tasks do need a curriculum. Uniform sampling over the task set is
    the bar a teacher has to clear, and most of the thesis' teacher/signal combinations
    don't clear it once costs are counted.
+6. **Whether a curriculum can help depends on the student.** In the lock-and-key
+   domain the right sequence is worth a lot to a student whose tasks interfere, and
+   nothing once they don't. A teacher should be judged against both uniform sampling
+   and, where one exists, a known good sequence: here the learned teachers come
+   nowhere near the oracle.
 
 The addition domain is implemented and tested, and a 1-seed, 3·10⁷-example run
 confirms the pipeline on GPU: curricula learn the 1–3-digit tasks while target-only

@@ -37,8 +37,11 @@ def main(root):
     root = Path(root)
     for d in sorted(p for p in root.iterdir() if (p / "runs.jsonl").exists() and p.name.startswith("lockkey")):
         print(f"\n## {d.name}")
+        budget = float(json.loads((d / "meta.json").read_text())["config"]["budget"])
         for teacher, rs in load(d).items():
-            last = [r["curve"][-1] for r in rs]
+            # the last evaluation within the budget (the final log may overshoot it by one
+            # episode), as for "final" in acl.analysis
+            last = [[c for c in r["curve"] if c["budget"] <= budget][-1] for r in rs]
             counts = np.array([c["counts"] for c in last], dtype=float)
             share = counts / counts.sum(1, keepdims=True)
             scores = np.array([c["scores"] for c in last])

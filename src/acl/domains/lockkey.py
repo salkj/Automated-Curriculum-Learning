@@ -124,6 +124,14 @@ class LockKey:
     # ---- dynamics
     def step(self, pos, a: int, task: int, key: bool):
         """Return ``(new_pos, reward, done, picked_key)``."""
+        n, r, done, picked = self._step(pos, a, task, key)
+        if self.rules != "thesis" and self.shaping == "potential":
+            # F = gamma * phi(s') - phi(s) on every transition, phi(terminal) = 0 (Ng et al. 1999)
+            phi = lambda p: -self.dist[task][p] / self.d_max  # noqa: E731
+            r += (0.0 if done else self.gamma * phi(n)) - phi(pos)
+        return n, r, done, picked
+
+    def _step(self, pos, a: int, task: int, key: bool):
         dr, dc = ACTIONS[a]
         n = (pos[0] + dr, pos[1] + dc)
         cell = self.grid[n]
@@ -147,9 +155,6 @@ class LockKey:
             else:
                 rew = 0.0
             return n, float(rew), False, False
-        if self.shaping == "potential":
-            phi = lambda p: -self.dist[task][p] / self.d_max  # noqa: E731
-            return n, self.gamma * phi(n) - phi(pos), False, False
         return n, 0.0, False, False
 
     def optimal_reaches_goal(self, task: int, key: bool, tol: float = 1e-9, max_iter: int = 5000) -> tuple[bool, float]:
@@ -266,7 +271,12 @@ class LockKeyStudent:
         return steps
 
     def evaluate(self, task: int, n_episodes: int, rng: np.random.Generator, key: bool | None = None):
-        """Greedy evaluation. ``task == n_tasks`` is the key-then-door sequence."""
+        """Greedy evaluation. ``task == n_tasks`` is the key-then-door sequence.
+
+        With ``key=None``: under the thesis rules the current inventory is used and
+        changed, as in the 2018 code; otherwise each task starts from its natural key
+        state (the door goal with the key, the others without), as in
+        ``protocol_scores``, and the student is never changed."""
         side_effects = self.env.rules == "thesis" and key is None
         total, steps = 0.0, 0
         for _ in range(n_episodes):
@@ -276,7 +286,12 @@ class LockKeyStudent:
                 total += self._value(s1 * s2, r1 + r2)
                 steps += n1 + n2
                 continue
-            k0 = self.key if key is None else key
+            if key is not None:
+                k0 = key
+            elif self.env.rules == "thesis":
+                k0 = self.key
+            else:
+                k0 = task == DOOR_GOAL
             sc, raw, n, k_after, _ = self._episode(task, k0, rng, learn=False)
             if side_effects:
                 self.key = k_after

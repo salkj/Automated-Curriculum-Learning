@@ -69,6 +69,9 @@ class Signal:
     With ``window`` > 2, progress is instead the least-squares slope of the task's last
     ``window`` scores (the thesis' and TSCL's "window" signal; ``window=2`` is the
     one-step difference).
+
+    For a contextual teacher, histories are kept per ``(context, task)``, so progress is
+    never measured across scores taken in different contexts.
     """
 
     def __init__(
@@ -87,10 +90,12 @@ class Signal:
             raise ValueError("window must be >= 2")
         self.kind, self.student, self.target, self.n_episodes, self.rng = kind, student, target, n_episodes, rng
         self.window = window
-        self.hist = [[] for _ in range(n_tasks + 1)]  # +1: the target may be evaluation-only
+        self.n_hist = n_tasks + 1  # +1: the target may be evaluation-only
+        self.hist: dict[tuple, list[float]] = {}
+        self.ctx = None
 
     def _progress(self, task: int, score: float) -> float:
-        h = self.hist[task]
+        h = self.hist.setdefault((self.ctx, task), [])
         h.append(float(score))
         del h[: -self.window]
         if len(h) < 2:
@@ -104,8 +109,10 @@ class Signal:
         score, cost = self.student.evaluate(task, self.n_episodes, self.rng)
         return self._progress(task, score), score, cost
 
-    def __call__(self, task: int) -> tuple[float, float | None, int]:
-        """Return ``(reward, score_of_task_or_None, cost)``."""
+    def __call__(self, task: int, ctx=None) -> tuple[float, float | None, int]:
+        """Return ``(reward, score_of_task_or_None, cost)``. ``ctx`` is the context the
+        task was chosen in (``None`` for non-contextual teachers)."""
+        self.ctx = ctx
         if self.kind == "none":
             return 0.0, None, 0
         if self.kind == "train":
@@ -117,7 +124,7 @@ class Signal:
             delta, score, cost = self._eval(self.target)
             return delta, (score if task == self.target else None), cost
         deltas, total, own = [], 0, None
-        for j in range(len(self.hist) - 1):
+        for j in range(self.n_hist - 1):
             d, sc, c = self._eval(j)
             deltas.append(d)
             total += c
@@ -202,7 +209,7 @@ def run(
         if contextual:
             ctx_counts.setdefault(ctx, np.zeros(n_tasks, dtype=int))[task] += 1
         c = student.train(task)
-        reward, score, sc = signal(task)
+        reward, score, sc = signal(task, ctx if getattr(teacher, "contextual", False) else None)
         teacher.update(task, reward, score)
         used += c + sc
         train_used += c

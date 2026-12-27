@@ -4,7 +4,7 @@ name: lockkey_thesis_rewards_none
 domain:
   kind: lockkey
   env: {rules: thesis, shaping: none}
-  student: {alpha: 0.1, epsilon: 0.1, replay: 10}
+  student: {alpha: 0.1, epsilon: 0.1, replay: 10, score: raw}  # the 2018 teacher saw raw returns
 budget: 1.0e+6
 eval_every: 2.0e+4
 n_eval: 5

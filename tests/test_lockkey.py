@@ -88,6 +88,56 @@ def test_evaluation_side_effects_only_under_thesis_rules():
         assert st.key is True
 
 
+def test_self_signal_under_fixed_rules_measures_each_task_from_its_natural_key_state():
+    # a learned student scores 1 on the key task (without the key) and on the door
+    # task (with it), whatever inventory the last training episode left behind
+    st = _shortest_path_student(LockKey(rules="fixed"))
+    sig = Signal("self", st, st.n_tasks, DOOR_GOAL, 1, np.random.default_rng(0))
+    st.train(KEY)
+    assert st.key is True
+    assert sig(KEY)[1] == pytest.approx(1.0) and st.key is True
+    st.train(DOOR_GOAL)
+    assert st.key is False
+    assert sig(DOOR_GOAL)[1] == pytest.approx(1.0) and st.key is False
+
+
+def test_signal_history_is_per_context_for_contextual_teachers():
+    class Fake:
+        n_tasks = 2
+        last_train_score = 0.0
+
+    f = Fake()
+    sig = Signal("train", f, 2, 1, 1, np.random.default_rng(0))
+    f.last_train_score = 0.0
+    assert sig(0, ctx=0)[0] == 0.0
+    f.last_train_score = 1.0
+    assert sig(0, ctx=1)[0] == 0.0  # first score in context 1: baseline only
+    f.last_train_score = 0.5
+    assert sig(0, ctx=0)[0] == pytest.approx(0.5)  # compared with context 0's 0.0
+    assert sig(0)[0] == 0.0  # non-contextual history is separate
+
+
+def test_potential_shaping_telescopes_on_every_transition():
+    # sum_t gamma^t F_t = -phi(s_0) for any trajectory ending at the goal, including
+    # wall bumps and blocked doors (phi(goal) = 0): optimal policies are unchanged
+    env = LockKey(rules="fixed", shaping="potential")
+    base = LockKey(rules="fixed")
+    rng = np.random.default_rng(0)
+    for task, key in ((KEY, False), (DOOR_GOAL, True), (1, False)):
+        pos, total, t = START, 0.0, 0
+        while True:
+            a = int(rng.integers(4))
+            n, r, done, _ = env.step(pos, a, task, key)
+            r0 = base.step(pos, a, task, key)[1]
+            total += env.gamma**t * (r - r0)
+            t += 1
+            if done:
+                break
+            pos = n
+        phi0 = -env.dist[task][START] / env.d_max
+        assert total == pytest.approx(-phi0)
+
+
 def test_key_not_in_state_under_thesis_rules():
     assert LockKey(rules="thesis").n_states == 13 * 18
     assert LockKey(rules="fixed").n_states == 13 * 18 * 2
@@ -124,8 +174,11 @@ def test_contextual_teacher_keeps_one_copy_per_context():
     assert t.choose(0) == 2 and t.choose(1) == 0
     assert set(t.copies) == {0, 1}
     r = teachers.make("contextual", 3, np.random.default_rng(0), random_context=True)
-    seen = {r.choose(7) or r.ctx for _ in range(20)}
-    assert set(r.copies) <= {0, 1} and seen
+    ctxs = []
+    for _ in range(40):
+        r.choose(7)  # the real context (7) is ignored
+        ctxs.append(r.ctx)
+    assert set(ctxs) == {0, 1} and set(r.copies) == {0, 1}
     with pytest.raises(ValueError):
         teachers.make("contextual", 3, np.random.default_rng(0), base={"kind": "contextual"})
 
