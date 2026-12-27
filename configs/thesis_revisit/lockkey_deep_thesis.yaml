@@ -1,0 +1,26 @@
+# Deep lock and key with the 2018 rules (shaping, door +5, key unobserved, evaluations change
+# the inventory). Student: 3x3 raw view, 9 -> 30 -> 4 tanh, RMSProp 0.01, no target network.
+name: lockkey_deep_thesis
+domain:
+  kind: lockkey
+  env: {rules: thesis, shaping: positive}
+  student: {kind: dqn, score: raw}
+budget: 1000000.0
+eval_every: 50000.0
+n_eval: 1
+n_signal_eval: 1
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+teachers:
+- {kind: uniform}
+- {kind: fixed, task: 3, label: target-only (door)}
+- kind: contextual
+  bases:
+    0: {kind: fixed, task: 0}
+    1: {kind: fixed, task: 3}
+  label: oracle (key if none else door)
+- {kind: exp3, gamma: 0.2, normalize: false, signal: self, signal_window: 5, label: 'exp3 as in thesis (raw, window 5)'}
+- {kind: dqn, alg: dqn, signal: self, signal_window: 5, label: 'hyper-dqn as in thesis (raw, window 5)'}
+- {kind: dqn, alg: sarsa, signal: self, signal_window: 5, label: 'neural-sarsa as in thesis (raw, window 5)'}
+- {kind: dqn, alg: dqn, signal: target, signal_window: 5, label: 'hyper-dqn (target, raw, window 5)'}

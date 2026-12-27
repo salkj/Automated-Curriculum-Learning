@@ -1,0 +1,23 @@
+# Pattern recognition as in the thesis: 10 tasks, each a 21-step slice of an independent
+# Dirichlet(2, 1.3, 1.3) block sequence, so the tasks are identically distributed and no
+# curriculum can matter. LSTM 32 -> dense 64 -> 4, Adam 0.01, batches of 100. Score =
+# fraction of the gap between a uniform guess and the Bayes-optimal predictor closed, on
+# fixed held-out sets. Budget in training sequences.
+name: pattern_slices
+domain: {kind: pattern, student: {tasks: slices}}
+budget: 200000.0
+eval_every: 10000.0
+n_eval: 1
+n_signal_eval: 1
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+teachers:
+- {kind: uniform}
+- {kind: fixed, task: 9, label: target-only}
+- {kind: exp3, gamma: 0.2, signal: train, label: 'exp3 gamma 0.2 (train), as in thesis'}
+- {kind: exp3, gamma: 0.7, signal: train, label: 'exp3 gamma 0.7 (train), as in thesis'}
+- {kind: reinforce, lr: 0.1, signal: train, label: 'reinforce (train), as in thesis'}
+- {kind: exp3, gamma: 0.1, signal: self, label: exp3 (self)}
+- {kind: thompson, window: 10, signal: self, label: tscl-sampling (self)}
+- {kind: alp, signal: train, label: alp (train)}

@@ -43,6 +43,15 @@ Each run writes `results/<name>/` containing:
 | `gridworld` | tabular Q-learning (ε-greedy, optional replay) | 7 start states of the thesis' key-door hallway, from "in the goal room" to the target "fetch the key, open the door, reach the goal" | environment steps |
 | `synthetic` | known learning dynamics: prerequisite chain, transfer, forgetting, noisy Bernoulli evaluation, optional unlearnable distractors | chain of *k* tasks | training samples |
 | `addition` | PyTorch LSTM seq2seq (port of TSCL's Keras model) | add numbers of 1..9 digits | training examples |
+| `lockkey` | tabular Q-learning, or a DQN on the 3x3 view (`student.kind: dqn`) | the thesis' lock-and-key goals (key, two distractors, door-enclosed goal), target "key then door" | environment steps |
+| `thesis_grids` | tabular Q-learning on the position, or a DQN on the 3x3 view | the thesis' long hallway (7 goals, column or cell goals) and spiral (10 goals) | environment steps |
+| `pattern` | PyTorch LSTM next-symbol predictor | the thesis' Dirichlet pattern task: 10 identical time slices (`slices`) or 5 sequence lengths (`lengths`) | training sequences |
+
+`lockkey` and `thesis_grids` take `env.rules: thesis` (the 2018 rewards: shaping paid every
+step, walls -1, the 2018 distance computation and key mechanics) or `fixed` (goal value
+at the goal only). The deep students (`acl/nets.py`, a NumPy MLP trained with RMSProp)
+follow the 2018 networks; `obs_scale`, `reward_scale` and `target_sync` (a target network)
+are off by default, as in 2018.
 
 Gridworld scores are normalised by the optimal policy's expected discounted return
 (computed exactly by value iteration), so 1.0 means optimal on every task.
@@ -58,6 +67,13 @@ Gridworld scores are normalised by the optimal policy's expected discounted retu
 | `online` | TSCL Online: EMA of progress, ε-greedy on its absolute value |
 | `thompson` | TSCL Sampling: sample from recent progress per task, train on the largest |
 | `alp` | **new:** absolute learning progress from fast/slow EMAs of each task's *score*, sampled proportionally, with ε-exploration |
+| `reinforce` | gradient-bandit REINFORCE with a baseline |
+| `contextual` | one copy of a base teacher per context (e.g. "student holds the key"), or a fixed teacher per context (`bases`, the lock-and-key oracle) |
+| `dqn` | the thesis' "Hyper DQN" / "Neural-Sarsa" teacher (`alg: dqn` or `alg: sarsa`): Q-learning over tasks, state = the last 5 rewards of every task |
+
+A teacher spec may include `pretrain: {student: ..., budget: ...}` (one-shot teaching): the
+teacher first learns with a different student, on its own streams and uncounted budget,
+and is then frozen.
 
 **Learning-progress signals** (the `signal:` key on any teacher):
 
@@ -71,8 +87,9 @@ Gridworld scores are normalised by the optimal policy's expected discounted retu
 ## Defects in the 2018 code
 
 An audit in December 2026 traced every thesis figure to the code that produced it, by
-matching image files byte for byte against the outputs saved in the old notebooks and
-HTML exports. The thesis was revised to match: see the revised thesis in
+matching images against the outputs saved in the old notebooks and HTML exports in all
+50 pre-2026 commits (106 of 158 byte-identical, the other 52 pixel-identical after
+re-stacking). The thesis was revised to match: see the revised thesis in
 [salkj/msc_ucl_thesis](https://github.com/salkj/msc_ucl_thesis), chapter "Revisiting the
 Experiments (2026)", which has the full table. In short:
 
@@ -82,7 +99,8 @@ long-hallway version, a spiral HTML export, the Dirichlet notebooks and
 
 1. **Long hallway: the student never learned from reaching a goal.** The episode
    returned before the update for the goal transition. The shaping distances came from a
-   depth-first search, not shortest paths.
+   depth-first search, not shortest paths; on the start side of every goal they *grow*
+   towards the goal.
 2. **Positive shaping `R e^{-d}` paid on every step makes hovering next to a goal worth
    more than reaching it**, and with the key held the door's +5 per entry beats the goal
    even without shaping. Negative shaping makes bumping into a wall optimal.
@@ -91,18 +109,23 @@ long-hallway version, a spiral HTML export, the Dirichlet notebooks and
    episode on the task the teacher chose, and goal values ranged from 1 to 100.
 4. **The teacher reward was |slope| of the last 5 raw returns**, not a before/after gain.
    It scales with the goal value and is positive without learning. EXP3 got it unscaled
-   with unnormalised weights and overflowed (NaN) in the lock-and-key run.
+   with unnormalised weights and overflowed (NaN) in 5 of the 6 tabular lock-and-key runs.
 5. **Lock-and-key "MPG" always evaluated the key task** (it sampled from a one-element
    list). The key persisted across episodes until the door goal; neither the student nor
    the teacher observed it; evaluation episodes picked it up and used it up.
 6. **Decimal arithmetic** (`TSCL_Salkey/addition`, which *did* produce that thesis
    section): the MPG reward, a mean slope over all nine tasks, barely depends on the task
    trained, so the teachers' choices stayed near uniform; the "manual curriculum"
-   baseline was uniform sampling; one run per method, of different lengths.
+   baseline was uniform sampling (a real manual-curriculum run was logged, not plotted,
+   and beat every plotted run); uniform's curves were smoothed over 10 points and the
+   teachers' over 50; one run per method, of different lengths.
 7. **Dirichlet task:** the ten tasks are time slices of one distribution, and the
    "validation accuracy" compared predictions with the inputs on training data.
 8. **Tabular double Q-learning** replayed buffer B into `Q_A`.
 9. **1 to 5 repetitions** where the thesis says 10; no seeding; uncharged evaluations.
+10. **Deep lock and key and spiral:** the student's ε decayed under the learned teachers
+    but not under Random, whose student was a separate implementation with a different
+    replay count; replay buffers were cleared after every teacher step.
 
 **Only in the other legacy code** (`Experiments_No_Reward_Shaping/`, and paths of the
 TSCL script the thesis didn't use):

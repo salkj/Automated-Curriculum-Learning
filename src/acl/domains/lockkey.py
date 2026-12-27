@@ -42,6 +42,8 @@ from collections import deque
 
 import numpy as np
 
+from ..nets import DQN
+
 ROOMS = (
     "##################",
     "#...............##",
@@ -230,15 +232,25 @@ class LockKeyStudent:
         best = np.flatnonzero(q == q.max())
         return int(best[0] if best.size == 1 else rng.choice(best))
 
+    def _state(self, pos, key: bool, task: int):
+        return self.env.encode(pos, key, task)
+
     def _update(self, s, a, r, ns, done):
         target = r if done else r + self.env.gamma * self.Q[ns].max()
         self.Q[s, a] += self.alpha * (target - self.Q[s, a])
+
+    def _learn(self, s, a, r, ns, done, rng):
+        self._update(s, a, r, ns, done)
+        if self.replay:
+            self.buffer.append((s, a, r, ns, done))
+            for j in rng.integers(len(self.buffer), size=self.replay):
+                self._update(*self.buffer[j])
 
     def _episode(self, task: int, key: bool, rng, learn: bool):
         """Run one episode; returns ``(score, raw_return, steps, key_after, success)``."""
         env, pos, raw = self.env, START, 0.0
         for t in range(env.horizon):
-            s = env.encode(pos, key, task)
+            s = self._state(pos, key, task)
             if learn and rng.random() < self.epsilon:
                 a = int(rng.integers(4))
             else:
@@ -247,12 +259,7 @@ class LockKeyStudent:
             raw += r
             nkey = key or picked
             if learn:
-                ns = env.encode(n, nkey, task)
-                self._update(s, a, r, ns, done)
-                if self.replay:
-                    self.buffer.append((s, a, r, ns, done))
-                    for j in rng.integers(len(self.buffer), size=self.replay):
-                        self._update(*self.buffer[j])
+                self._learn(s, a, r, self._state(n, nkey, task), done, rng)
             if done:
                 if task == DOOR_GOAL:
                     nkey = False  # the key is used up at the door-enclosed goal
@@ -318,6 +325,74 @@ class LockKeyStudent:
         return out
 
 
+class LockKeyDQNStudent(LockKeyStudent):
+    """The thesis' deep lock-and-key student: a network on the 3x3 view around it (the
+    2018 layout values: wall -1, door -2, key 10, distractors 1, door goal 100), 9 -> 30
+    -> 4 tanh, RMSProp 0.01, epsilon 0.1, 25 replayed transitions per step. With
+    ``key_in_state`` (the fixed rules) the "holds the key" bit is appended, and with
+    ``task_in_state`` the task one-hot. ``obs_scale`` multiplies the view (1 = raw), ``reward_scale`` the rewards it
+    learns from; ``target_sync > 0`` adds a target network (2018: none).
+    ``hidden`` sets the hidden layers (``[30, 30]`` is the one-shot "testing" student)."""
+
+    def __init__(
+        self,
+        env: LockKey,
+        rng: np.random.Generator,
+        hidden=(30,),
+        lr: float = 0.01,
+        epsilon: float = 0.1,
+        replay: int = 25,
+        capacity: int = 10000,
+        obs_scale: float = 1.0,
+        reward_scale: float = 1.0,
+        target_sync: int = 0,
+        activation: str = "tanh",
+        score: str = "normalized",
+    ):
+        super().__init__(env, rng, epsilon=epsilon, replay=0, score=score)
+        self.Q = None
+        self.obs_scale, self.reward_scale = obs_scale, reward_scale
+        lay = np.zeros(env.grid.shape)
+        lay[env.grid == "#"] = -1.0
+        lay[env.grid == "D"] = -2.0
+        for g, v in zip(GOALS, THESIS_VALUES, strict=True):
+            lay[g] = v
+        self.layout = lay
+        n_in = 9 + int(env.key_in_state) + (len(GOALS) if env.task_in_state else 0)
+        self.dqn = DQN(
+            n_in,
+            4,
+            rng,
+            hidden=tuple(hidden),
+            activation=activation,
+            lr=lr,
+            replay=replay,
+            capacity=capacity,
+            target_sync=target_sync,
+        )
+
+    def _state(self, pos, key: bool, task: int):
+        r, c = pos
+        x = [self.layout[r - 1 : r + 2, c - 1 : c + 2].reshape(-1) * self.obs_scale]
+        if self.env.key_in_state:
+            x.append([float(key)])
+        if self.env.task_in_state:
+            x.append(np.eye(len(GOALS))[task])
+        return np.concatenate(x)
+
+    def _greedy(self, s, rng) -> int:
+        return self.dqn.greedy(s, rng)
+
+    def _learn(self, s, a, r, ns, done, rng):
+        self.dqn.learn(s, a, r * self.reward_scale, ns, done, self.env.gamma, rng)
+
+
 def make_student(cfg: dict, rng: np.random.Generator) -> LockKeyStudent:
     env = LockKey(**cfg.get("env", {}))
-    return LockKeyStudent(env, rng, **cfg.get("student", {}))
+    spec = dict(cfg.get("student", {}))
+    kind = spec.pop("kind", "tabular")
+    if kind == "tabular":
+        return LockKeyStudent(env, rng, **spec)
+    if kind == "dqn":
+        return LockKeyDQNStudent(env, rng, **spec)
+    raise ValueError(f"unknown student {kind!r}")

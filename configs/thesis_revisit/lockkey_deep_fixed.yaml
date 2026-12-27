@@ -1,0 +1,25 @@
+# Deep lock and key, fixed rules (key observed as an input bit). Student: 3x3 view scaled by
+# 0.01, RMSProp 0.001, rewards scaled by 0.01, target network every 500 updates. Most cells
+# of the open room look alike through a 3x3 window.
+name: lockkey_deep_fixed
+domain:
+  kind: lockkey
+  env: {rules: fixed}
+  student: {kind: dqn, obs_scale: 0.01, lr: 0.001, reward_scale: 0.01, target_sync: 500}
+budget: 1000000.0
+eval_every: 50000.0
+n_eval: 1
+n_signal_eval: 1
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+teachers:
+- {kind: uniform}
+- {kind: fixed, task: 3, label: target-only (door)}
+- kind: contextual
+  bases:
+    0: {kind: fixed, task: 0}
+    1: {kind: fixed, task: 3}
+  label: oracle (key if none else door)
+- {kind: exp3, gamma: 0.2, normalize: false, signal: self, signal_window: 5, label: 'exp3 as in thesis (raw, window 5)'}
+- {kind: alp, signal: train, label: alp (train)}

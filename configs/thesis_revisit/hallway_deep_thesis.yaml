@@ -1,0 +1,27 @@
+# Deep long hallway with the 2018 rules (top-cell goals, shaping R e^-d with DFS distances,
+# wall -1). Student: 3x3 raw view, 9 -> 100 -> 4 ReLU (as in the 2018 code), RMSProp 0.01,
+# epsilon 0.1, no target network.
+name: hallway_deep_thesis
+domain:
+  kind: thesis_grids
+  env: {map: long_hallway, goals: cells, rules: thesis, shaping: positive, distance: dfs}
+  student:
+    kind: dqn
+    hidden: [100]
+    activation: relu
+    score: raw
+budget: 100000.0
+eval_every: 5000.0
+n_eval: 1
+n_signal_eval: 1
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+teachers:
+- {kind: uniform}
+- {kind: fixed, task: 6, label: target-only}
+- {kind: exp3, gamma: 0.2, normalize: false, signal: self, signal_window: 5, label: 'exp3 as in thesis (raw, window 5)'}
+- {kind: reinforce, lr: 0.1, normalize: false, signal: self, signal_window: 5, label: 'reinforce as in thesis (raw, window 5)'}
+- {kind: dqn, alg: dqn, signal: self, signal_window: 5, label: 'hyper-dqn as in thesis (raw, window 5)'}
+- {kind: dqn, alg: sarsa, signal: self, signal_window: 5, label: 'neural-sarsa as in thesis (raw, window 5)'}
+- {kind: dqn, alg: dqn, signal: target, signal_window: 5, label: 'hyper-dqn (target, raw, window 5)'}

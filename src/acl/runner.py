@@ -32,6 +32,8 @@ DOMAINS = {
     "synthetic": "acl.domains.synthetic",
     "addition": "acl.domains.addition",
     "lockkey": "acl.domains.lockkey",
+    "thesis_grids": "acl.domains.thesis_grids",
+    "pattern": "acl.domains.pattern",
 }
 
 
@@ -137,6 +139,19 @@ def _child_rng(ss: np.random.SeedSequence, *key: int) -> np.random.Generator:
     return np.random.default_rng(np.random.SeedSequence(ss.entropy, spawn_key=(*ss.spawn_key, *key)))
 
 
+def _teach(student, teacher, signal, budget: float) -> None:
+    """The teaching loop without measurement (used to pretrain a teacher)."""
+    used = 0.0
+    contextual = getattr(teacher, "contextual", False)
+    while used < budget:
+        ctx = student.context() if contextual else None
+        task = teacher.choose(ctx) if contextual else teacher.choose()
+        c = student.train(task)
+        reward, score, sc = signal(task, ctx)
+        teacher.update(task, reward, score)
+        used += c + sc
+
+
 def run(
     domain: dict,
     teacher_spec: dict,
@@ -157,16 +172,33 @@ def run(
     n_eval_tasks = getattr(student, "n_eval_tasks", n_tasks)
     target = target % n_eval_tasks
     contextual = hasattr(student, "context")
-    kw = {k: v for k, v in teacher_spec.items() if k not in ("kind", "label", "signal", "signal_window")}
+    skip = ("kind", "label", "signal", "signal_window", "pretrain")
+    kw = {k: v for k, v in teacher_spec.items() if k not in skip}
     teacher = teachers.make(teacher_spec["kind"], n_tasks, np.random.default_rng(teacher_ss), **kw)
+    signal_kind = teacher_spec.get("signal", teacher.default_signal)
+    window = int(teacher_spec.get("signal_window", signal_window))
+    if "pretrain" in teacher_spec:
+        # one-shot teaching (thesis sec. "Teaching Arbitrary Student Agents"): the teacher
+        # first learns with a different student, on its own streams and budget (not
+        # charged to this run), and is then frozen; ``frozen_epsilon`` sets its exploration
+        # from then on (the 2018 code used 0)
+        pre = teacher_spec["pretrain"]
+        pre_ss = ss.spawn(1)[0]
+        a, b = pre_ss.spawn(2)
+        pre_student = make_student({**domain, "student": pre["student"]}, np.random.default_rng(a))
+        pre_signal = Signal(signal_kind, pre_student, n_tasks, target, n_signal_eval, np.random.default_rng(b), window)
+        _teach(pre_student, teacher, pre_signal, float(pre["budget"]))
+        teacher.freeze()
+        if "frozen_epsilon" in pre:
+            teacher.epsilon = float(pre["frozen_epsilon"])
     signal = Signal(
-        teacher_spec.get("signal", teacher.default_signal),
+        signal_kind,
         student,
         n_tasks,
         target,
         n_signal_eval,
         np.random.default_rng(signal_ss),
-        window=int(teacher_spec.get("signal_window", signal_window)),
+        window=window,
     )
 
     def protocol():
