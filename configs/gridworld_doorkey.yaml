@@ -1,0 +1,31 @@
+# Key-door hallway (the thesis' domain) with a tabular Q-learning student.
+# 7 tasks from "start in the goal room" to the target "start at S, fetch key, open door".
+# Budget = environment steps, including every episode a teacher spends measuring progress.
+name: gridworld_doorkey
+domain:
+  kind: gridworld
+  slip: 0.1
+  max_steps: 200
+  student: {alpha: 0.2, epsilon: 0.1, episodes_per_step: 1}
+budget: 6.0e+4
+eval_every: 1500
+n_eval: 20          # protocol: episodes per task per measurement (not charged)
+n_signal_eval: 3    # episodes per evaluation a teacher asks for (charged)
+threshold: 0.8      # normalised score; 1.0 = optimal policy
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+teachers: &teachers
+  - {kind: fixed, label: target-only}
+  - {kind: uniform}
+  - {kind: manual, threshold: 0.8, signal: train, label: manual (train)}
+  - {kind: manual, threshold: 0.8, signal: self, label: manual (self)}
+  - {kind: exp3, gamma: 0.1, signal: train, label: exp3 (train)}
+  - {kind: exp3, gamma: 0.1, signal: self, label: exp3 (self)}
+  - {kind: exp3, gamma: 0.1, signal: target, label: exp3 (target)}
+  - {kind: exp3, gamma: 0.1, signal: mean, label: exp3 (mean)}
+  - {kind: exp3s, gamma: 0.1, alpha: 0.001, signal: train, label: exp3s (train)}
+  - {kind: online, lr: 0.1, epsilon: 0.1, signal: train, label: tscl-online (train)}
+  - {kind: thompson, window: 10, signal: train, label: tscl-sampling (train)}
+  - {kind: thompson, window: 10, signal: self, label: tscl-sampling (self)}
+  - {kind: alp, signal: train, label: alp (train)}
+  - {kind: alp, signal: self, label: alp (self)}

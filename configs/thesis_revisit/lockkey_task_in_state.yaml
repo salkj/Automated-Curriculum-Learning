@@ -1,0 +1,27 @@
+# Thesis "Lock and Key", fixed rules: sparse goal reward, key observed and kept until the
+# door goal, honest budget (training + charged signal episodes), teacher-independent
+# measurement. Target = the thesis' objective: key task then door task, from no key.
+# Ablation: the student observes which task it is on (goal-conditioned Q-table).
+name: lockkey_task_in_state
+domain:
+  kind: lockkey
+  env: {rules: fixed, task_in_state: true}
+  student: {alpha: 0.1, epsilon: 0.1, replay: 10}
+budget: 1.0e+6
+eval_every: 2.0e+4
+n_eval: 5
+n_signal_eval: 1
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+teachers:
+  - {kind: uniform}
+  - {kind: fixed, task: 3, label: target-only (door)}
+  - {kind: manual, order: [0, 3], threshold: 0.8, mix: 0.2, signal: self, label: manual key->door +20% key (self)}
+  - {kind: contextual, bases: {0: {kind: fixed, task: 0}, 1: {kind: fixed, task: 3}}, label: oracle (key if none else door)}
+  - {kind: exp3, gamma: 0.1, signal: self, label: exp3 (self)}
+  - {kind: thompson, window: 10, signal: self, label: tscl-sampling (self)}
+  - {kind: alp, signal: train, label: alp (train)}
+  - {kind: contextual, base: {kind: exp3, gamma: 0.1}, signal: self, label: ctx exp3 (self)}
+  - {kind: contextual, base: {kind: thompson, window: 10}, signal: self, label: ctx tscl-sampling (self)}
+  - {kind: contextual, base: {kind: alp}, signal: train, label: ctx alp (train)}

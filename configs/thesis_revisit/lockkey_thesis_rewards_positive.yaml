@@ -1,0 +1,18 @@
+# Thesis reward rules (shaping=positive, door +5, 234-step episodes, key not observed,
+# evaluations change the inventory): does the student ever learn to reach the goals?
+name: lockkey_thesis_rewards_positive
+domain:
+  kind: lockkey
+  env: {rules: thesis, shaping: positive}
+  student: {alpha: 0.1, epsilon: 0.1, replay: 10, score: raw}  # the 2018 teacher saw raw returns
+budget: 1.0e+6
+eval_every: 2.0e+4
+n_eval: 5
+n_signal_eval: 1
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+teachers:
+  - {kind: uniform}
+  - {kind: contextual, bases: {0: {kind: fixed, task: 0}, 1: {kind: fixed, task: 3}}, label: oracle (key if none else door)}
+  - {kind: exp3, gamma: 0.2, normalize: false, signal: self, signal_window: 5, label: "exp3 as in thesis (raw, window 5)"}

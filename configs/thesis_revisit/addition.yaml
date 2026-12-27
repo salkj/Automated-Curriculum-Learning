@@ -1,0 +1,24 @@
+# Thesis section "One dimensional Decimal Arithmetic", redone: 1..9-digit addition with an
+# LSTM seq2seq student, every teacher on the same budget of training + signal examples
+# (~1220 steps of 40960 examples, half the thesis' 2500 epochs, to fit a few GPU-hours),
+# 6 paired seeds. Primary metric: mean score over the nine tasks (the 9-digit target is
+# not learnt by any method within this budget).
+# The thesis plotted one run per method, called the uniform baseline "manual curriculum",
+# and its MPG reward (mean slope over all tasks) was the same whichever task was trained.
+name: thesis_addition
+domain:
+  kind: addition
+  student: {max_digits: 9, hidden: 128, batch_size: 4096, batches_per_step: 10, lr: 0.001, clipnorm: 2.0}
+budget: 5.0e+7
+eval_every: 2.5e+6
+n_eval: 2000
+n_signal_eval: 1000
+threshold: 0.5
+baseline: uniform
+primary: mean
+seeds: [0, 1, 2, 3, 4, 5]
+teachers:
+  - {kind: uniform}
+  - {kind: manual, threshold: 0.9, mix: 0.2, signal: train, label: manual-combined (train)}
+  - {kind: exp3, gamma: 0.2, normalize: false, signal: mean, signal_window: 10, label: exp3 as in thesis (MPG window 10 raw)}
+  - {kind: alp, signal: train, label: alp (train)}

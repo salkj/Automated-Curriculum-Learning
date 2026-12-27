@@ -1,0 +1,21 @@
+# TSCL's addition benchmark (LSTM learns 1..9-digit addition); needs torch, ideally a GPU.
+# Budget = training examples + signal-evaluation examples. Several GPU-hours in total.
+name: addition
+domain:
+  kind: addition
+  student: {max_digits: 9, hidden: 128, batch_size: 4096, batches_per_step: 10, lr: 0.001, clipnorm: 2.0}
+budget: 2.0e+8
+eval_every: 4.0e+6
+n_eval: 2000
+n_signal_eval: 1000
+threshold: 0.9
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]  # >= 6 needed for Wilcoxon to reach p < 0.05
+teachers:
+  - {kind: fixed, label: target-only}
+  - {kind: uniform}
+  - {kind: manual, threshold: 0.9, mix: 0.2, signal: train, label: manual-combined (train)}
+  - {kind: exp3, gamma: 0.1, signal: train, label: exp3 (train)}
+  - {kind: online, lr: 0.1, epsilon: 0.1, signal: train, label: tscl-online (train)}
+  - {kind: thompson, window: 10, signal: train, label: tscl-sampling (train)}
+  - {kind: alp, signal: train, label: alp (train)}
