@@ -22,6 +22,10 @@ import numpy as np  # noqa: E402
 
 from acl.analysis import bootstrap_ci, run_metrics  # noqa: E402
 
+# experiments whose figures show the mean over tasks (the target is rarely reached)
+MEAN_KEY = {"hallway_tabular_thesis", "hallway_tabular_fixed", "spiral_tabular_fixed", "spiral_deep_fixed"}
+STEPS = ("lockkey", "hallway", "spiral", "oneshot")
+
 PALETTE = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#8c564b", "#e377c2", "#7f7f7f", "#17becf", "#bcbd22"]
 
 
@@ -56,7 +60,7 @@ def main(root, out, only=None):
             r = json.loads(line)
             runs[r["teacher"]].append(r)
         teachers = list(runs)
-        key = cfg.get("primary", "target")
+        key = "mean" if d.name in MEAN_KEY else cfg.get("primary", "target")
         aucs = {t: [run_metrics(r, budget, 0.8, key=key)["auc"] for r in runs[t]] for t in teachers}
         stats = {t: bootstrap_ci(np.array(v)) for t, v in aucs.items()}
         # curves: the (at most) 10 teachers with the highest AUC, always including uniform, in config order
@@ -70,9 +74,14 @@ def main(root, out, only=None):
             m, lo, hi = band(ys)
             ax.plot(g, m, color=PALETTE[i % 10], label=t, lw=1.6)
             ax.fill_between(g, lo, hi, color=PALETTE[i % 10], alpha=0.15, lw=0)
-        ax.set_xlabel("budget (environment steps)" if "lockkey" in d.name else "budget (training examples)")
+        if any(k in d.name for k in STEPS):
+            ax.set_xlabel("budget (environment steps)")
+        elif d.name.startswith("pattern"):
+            ax.set_xlabel("budget (training sequences)")
+        else:
+            ax.set_xlabel("budget (training examples)")
         ax.set_ylabel("target score" if key == "target" else "mean score over tasks")
-        ax.set_ylim(-0.02, 1.02)
+        ax.set_ylim(-0.52 if d.name.startswith("pattern") else -0.02, 1.02)
         ax.legend(fontsize=8.5, loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False)
         ax.spines[["top", "right"]].set_visible(False)
         fig.tight_layout()

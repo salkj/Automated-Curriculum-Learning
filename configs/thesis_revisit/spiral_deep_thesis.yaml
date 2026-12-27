@@ -1,0 +1,22 @@
+# Spiral with the 2018 rules (shaping R e^{-d/D}, goals worth 1..10 inwards, wall -1, 221-step
+# episodes). Student: 3x3 raw view, 9 -> 30 -> 4 tanh. Target = the innermost goal.
+name: spiral_deep_thesis
+domain:
+  kind: thesis_grids
+  env: {map: spiral, goals: cells, rules: thesis, shaping: proportional, distance: bfs}
+  student: {kind: dqn, score: raw}
+budget: 500000.0
+eval_every: 25000.0
+n_eval: 1
+n_signal_eval: 1
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+teachers:
+- {kind: uniform}
+- {kind: fixed, task: 9, label: target-only}
+- {kind: exp3, gamma: 0.2, normalize: false, signal: self, signal_window: 5, label: 'exp3 as in thesis (raw, window 5)'}
+- {kind: reinforce, lr: 0.1, normalize: false, signal: self, signal_window: 5, label: 'reinforce as in thesis (raw, window 5)'}
+- {kind: dqn, alg: dqn, signal: self, signal_window: 5, label: 'hyper-dqn as in thesis (raw, window 5)'}
+- {kind: dqn, alg: sarsa, signal: self, signal_window: 5, label: 'neural-sarsa as in thesis (raw, window 5)'}
+- {kind: dqn, alg: dqn, signal: target, signal_window: 5, label: 'hyper-dqn (target, raw, window 5)'}

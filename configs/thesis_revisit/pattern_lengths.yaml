@@ -1,0 +1,28 @@
+# Pattern recognition with tasks that differ: one block of 2, 4, 8, 16 or 32 symbols (a
+# fresh Dirichlet draw), then the reset symbol. Target = the longest block. The budget
+# counts sequences, so a target sequence holds more symbols than a short one.
+# The "as in thesis" teachers use rescaled rewards, as the 2018 pattern code did.
+name: pattern_lengths
+domain: {kind: pattern, student: {tasks: lengths}}
+budget: 500000.0
+eval_every: 25000.0
+n_eval: 1
+n_signal_eval: 1
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+teachers:
+- {kind: uniform}
+- {kind: fixed, task: 4, label: target-only}
+- {kind: exp3, gamma: 0.2, signal: train, label: 'exp3 gamma 0.2 (train), as in thesis'}
+- {kind: exp3, gamma: 0.7, signal: train, label: 'exp3 gamma 0.7 (train), as in thesis'}
+- {kind: reinforce, lr: 0.1, signal: train, label: 'reinforce (train), as in thesis'}
+- {kind: exp3, gamma: 0.1, signal: self, label: exp3 (self)}
+- {kind: thompson, window: 10, signal: self, label: tscl-sampling (self)}
+- {kind: alp, signal: train, label: alp (train)}
+- kind: manual
+  order: [0, 1, 2, 3, 4]
+  threshold: 0.8
+  mix: 0.2
+  signal: self
+  label: manual short->long +20% (self)

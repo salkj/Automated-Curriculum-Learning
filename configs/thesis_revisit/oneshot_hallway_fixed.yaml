@@ -1,0 +1,57 @@
+# One-shot teaching (thesis "Teaching Arbitrary Student Agents"), on the deep long hallway with
+# fixed rules, where the deep student can learn: a hyper-DQN teacher is trained for 1e5 steps
+# with a 9 -> 100 -> 4 ReLU student, frozen (no learning; epsilon 0.1, or 0 as in 2018), then teaches a
+# different student, 9 -> 30 -> 30 -> 4 tanh, whose budget alone is counted. Compared with
+# the same teacher learning online, uniform, target-only and a manual near->far order.
+name: oneshot_hallway_fixed
+domain:
+  kind: thesis_grids
+  env: {map: long_hallway, goals: cells, rules: fixed}
+  student:
+    kind: dqn
+    hidden: [30, 30]
+    obs_scale: 0.01
+budget: 100000.0
+eval_every: 5000.0
+n_eval: 1
+n_signal_eval: 1
+threshold: 0.8
+baseline: uniform
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+teachers:
+- {kind: uniform}
+- {kind: fixed, task: 6, label: target-only}
+- kind: manual
+  order: [0, 1, 2, 3, 4, 5, 6]
+  threshold: 0.8
+  mix: 0.2
+  signal: self
+  label: manual near->far +20% (self)
+- {kind: dqn, alg: dqn, signal: self, signal_window: 5, label: 'hyper-dqn online (raw, window 5)'}
+- kind: dqn
+  alg: dqn
+  signal: self
+  signal_window: 5
+  pretrain: &id002
+    student: &id001
+      kind: dqn
+      hidden: [100]
+      activation: relu
+      obs_scale: 0.01
+    budget: 100000.0
+  label: hyper-dqn pretrained + frozen (raw, window 5)
+- kind: dqn
+  alg: dqn
+  signal: self
+  signal_window: 5
+  pretrain:
+    student: *id001
+    budget: 100000.0
+    frozen_epsilon: 0.0
+  label: hyper-dqn pretrained + frozen, epsilon 0 (as in thesis)
+- kind: dqn
+  alg: dqn
+  signal: target
+  signal_window: 5
+  pretrain: *id002
+  label: hyper-dqn (target) pretrained + frozen

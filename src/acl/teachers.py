@@ -37,6 +37,9 @@ class Teacher:
     #: "none" means the teacher ignores feedback, so no evaluation budget is spent on it
     default_signal = "self"
 
+    def freeze(self) -> None:
+        raise NotImplementedError(f"{type(self).__name__} cannot be frozen")
+
     def __init__(self, n_tasks: int, rng: np.random.Generator):
         self.n, self.rng = n_tasks, rng
 
@@ -342,7 +345,106 @@ class Contextual(Teacher):
         self._copy(self.ctx).update(task, reward, score)
 
 
+class DeepQ(Teacher):
+    """The thesis' "Hyper DQN" / "Hyper Neural-Sarsa" teacher.
+
+    State: the last ``history`` learning-progress rewards of every task (zeros before a
+    task's first reward), flattened (``n_tasks * history`` features, as in 2018). Action:
+    the task. The teacher's own reward is the learning-progress signal (its absolute
+    value with ``use_abs``, raw unless ``normalize``), and it learns online with
+    one-step Q-learning (``alg="dqn"``) or Sarsa (``alg="sarsa"``) in a never-ending
+    episode, through a one-hidden-layer network with ``replay`` minibatch updates from a
+    replay buffer per step (2018: 100 ReLU units, RMSProp 0.01, epsilon 0.1, discount
+    0.98, 25 replayed transitions).
+
+    Differences from the 2018 code: replayed transitions recompute their targets with
+    the current network (2018 stored the target computed when the transition was first
+    seen), and replay is one minibatch rather than 25 single-transition updates.
+    """
+
+    def __init__(
+        self,
+        n_tasks,
+        rng,
+        alg: str = "dqn",
+        history: int = 5,
+        hidden: int = 100,
+        activation: str = "relu",
+        lr: float = 0.01,
+        epsilon: float = 0.1,
+        discount: float = 0.98,
+        replay: int = 25,
+        capacity: int = 10000,
+        use_abs: bool = True,
+        normalize: bool = False,
+        window: int = 1000,
+    ):
+        from .nets import MLP
+
+        super().__init__(n_tasks, rng)
+        if alg not in ("dqn", "sarsa"):
+            raise ValueError(f"unknown alg {alg!r}")
+        self.alg, self.history, self.epsilon, self.discount = alg, history, epsilon, discount
+        self.replay, self.use_abs, self.normalize = replay, use_abs, normalize
+        self.net = MLP([n_tasks * history, hidden, n_tasks], rng, activation=activation, lr=lr)
+        self.hist = np.zeros((history, n_tasks))
+        self.buf: deque = deque(maxlen=capacity)
+        self.norm = QuantileNormalizer(window)
+        self.next_task: int | None = None
+        self.frozen = False
+
+    def freeze(self) -> None:
+        """Stop learning (the network stays fixed; the reward history still updates the
+        state, and actions stay epsilon-greedy)."""
+        self.frozen = True
+
+    def _state(self) -> np.ndarray:
+        return self.hist.reshape(-1).copy()
+
+    def _act(self, s) -> int:
+        if self.rng.random() < self.epsilon:
+            return int(self.rng.integers(self.n))
+        q = self.net(s)[0]
+        best = np.flatnonzero(q == q.max())
+        return int(self.rng.choice(best))
+
+    def probs(self):
+        q = self.net(self._state())[0]
+        p = np.full(self.n, self.epsilon / self.n)
+        p[np.flatnonzero(q == q.max())] += (1.0 - self.epsilon) / np.sum(q == q.max())
+        return p
+
+    def choose(self):
+        if self.next_task is None:
+            self.next_task = self._act(self._state())
+        return self.next_task
+
+    def update(self, task, reward, score):
+        r = abs(reward) if self.use_abs else reward
+        if self.normalize:
+            r = self.norm(r)
+        s = self._state()
+        self.hist[:-1, task] = self.hist[1:, task]
+        self.hist[-1, task] = r
+        s2 = self._state()
+        a2 = self._act(s2)  # the next task (Sarsa bootstraps on it; DQN on the max)
+        self.next_task = a2
+        if self.frozen:
+            return
+        self.buf.append((s, task, float(r), s2, a2))
+        idx = self.rng.integers(len(self.buf), size=self.replay)
+        batch = [self.buf[-1]] + [self.buf[i] for i in idx]
+        S = np.array([b[0] for b in batch])
+        A = np.array([b[1] for b in batch])
+        R = np.array([b[2] for b in batch])
+        S2 = np.array([b[3] for b in batch])
+        q2 = self.net(S2)
+        boot = q2.max(1) if self.alg == "dqn" else q2[np.arange(len(batch)), [b[4] for b in batch]]
+        self.net.fit_actions(S, A, R + self.discount * boot)
+
+
 REGISTRY = {
+    "dqn": DeepQ,
     "uniform": Uniform,
     "fixed": Fixed,
     "manual": Manual,
