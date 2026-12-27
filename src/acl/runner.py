@@ -31,6 +31,7 @@ DOMAINS = {
     "gridworld": "acl.domains.gridworld",
     "synthetic": "acl.domains.synthetic",
     "addition": "acl.domains.addition",
+    "lockkey": "acl.domains.lockkey",
 }
 
 
@@ -64,18 +65,40 @@ class Signal:
     first observation only sets its baseline (reward 0): an untrained gridworld student
     already scores ~0.56 on the easiest task, and measuring that against 0 would hand
     easy tasks a large, fake first reward.
+
+    With ``window`` > 2, progress is instead the least-squares slope of the task's last
+    ``window`` scores (the thesis' and TSCL's "window" signal; ``window=2`` is the
+    one-step difference).
     """
 
-    def __init__(self, kind: str, student, n_tasks: int, target: int, n_episodes: int, rng: np.random.Generator):
+    def __init__(
+        self,
+        kind: str,
+        student,
+        n_tasks: int,
+        target: int,
+        n_episodes: int,
+        rng: np.random.Generator,
+        window: int = 2,
+    ):
         if kind not in ("none", "train", "self", "target", "mean"):
             raise ValueError(f"unknown signal {kind!r}")
+        if window < 2:
+            raise ValueError("window must be >= 2")
         self.kind, self.student, self.target, self.n_episodes, self.rng = kind, student, target, n_episodes, rng
-        self.last = np.full(n_tasks, np.nan)  # no baseline until first observed
+        self.window = window
+        self.hist = [[] for _ in range(n_tasks + 1)]  # +1: the target may be evaluation-only
 
     def _progress(self, task: int, score: float) -> float:
-        delta = 0.0 if np.isnan(self.last[task]) else score - self.last[task]
-        self.last[task] = score
-        return float(delta)
+        h = self.hist[task]
+        h.append(float(score))
+        del h[: -self.window]
+        if len(h) < 2:
+            return 0.0  # first observation only sets the baseline
+        if len(h) == 2:
+            return h[1] - h[0]
+        x = np.arange(len(h), dtype=float)
+        return float(np.polyfit(x, np.asarray(h), 1)[0])
 
     def _eval(self, task: int) -> tuple[float, float, int]:
         score, cost = self.student.evaluate(task, self.n_episodes, self.rng)
@@ -94,7 +117,7 @@ class Signal:
             delta, score, cost = self._eval(self.target)
             return delta, (score if task == self.target else None), cost
         deltas, total, own = [], 0, None
-        for j in range(len(self.last)):
+        for j in range(len(self.hist) - 1):
             d, sc, c = self._eval(j)
             deltas.append(d)
             total += c
@@ -116,13 +139,18 @@ def run(
     n_eval: int = 20,
     n_signal_eval: int = 5,
     target: int = -1,
+    signal_window: int = 2,
 ) -> dict:
     ss = np.random.SeedSequence(seed)
     student_ss, teacher_ss, signal_ss, eval_ss = ss.spawn(4)
     student = make_student(domain, np.random.default_rng(student_ss))
     n_tasks = student.n_tasks
-    target = target % n_tasks
-    kw = {k: v for k, v in teacher_spec.items() if k not in ("kind", "label", "signal")}
+    # some domains evaluate extra, untrainable objectives (e.g. lock-and-key's
+    # "key then door" sequence); the target may be one of them
+    n_eval_tasks = getattr(student, "n_eval_tasks", n_tasks)
+    target = target % n_eval_tasks
+    contextual = hasattr(student, "context")
+    kw = {k: v for k, v in teacher_spec.items() if k not in ("kind", "label", "signal", "signal_window")}
     teacher = teachers.make(teacher_spec["kind"], n_tasks, np.random.default_rng(teacher_ss), **kw)
     signal = Signal(
         teacher_spec.get("signal", teacher.default_signal),
@@ -131,6 +159,7 @@ def run(
         target,
         n_signal_eval,
         np.random.default_rng(signal_ss),
+        window=int(teacher_spec.get("signal_window", signal_window)),
     )
 
     def protocol():
@@ -138,10 +167,13 @@ def run(
         # measurement at the same grid point sees the same evaluation noise (common random
         # numbers), however many draws earlier evaluations happened to consume
         k = int(round(used / eval_every))
-        return [student.evaluate(j, n_eval, _child_rng(eval_ss, k, j))[0] for j in range(n_tasks)]
+        if hasattr(student, "protocol_scores"):
+            return student.protocol_scores(n_eval, lambda j: _child_rng(eval_ss, k, j))
+        return [student.evaluate(j, n_eval, _child_rng(eval_ss, k, j))[0] for j in range(n_eval_tasks)]
 
     used, train_used, step = 0.0, 0.0, 0
     counts = np.zeros(n_tasks, dtype=int)
+    ctx_counts: dict[int, np.ndarray] = {}
     curve = []
     t0 = time.perf_counter()
 
@@ -153,10 +185,11 @@ def run(
                 "train_budget": train_used,
                 "step": step,
                 "target": scores[target],
-                "mean": float(np.mean(scores)),
+                "mean": float(np.mean(scores[:n_tasks])),
                 "scores": scores,
                 "probs": teacher.probs().round(4).tolist(),
                 "counts": counts.tolist(),
+                **({"ctx_counts": {str(c): v.tolist() for c, v in ctx_counts.items()}} if contextual else {}),
                 "time": time.perf_counter() - t0,
             }
         )
@@ -164,7 +197,10 @@ def run(
     log()
     next_eval = eval_every
     while used < budget:
-        task = teacher.choose()
+        ctx = student.context() if contextual else None
+        task = teacher.choose(ctx) if getattr(teacher, "contextual", False) else teacher.choose()
+        if contextual:
+            ctx_counts.setdefault(ctx, np.zeros(n_tasks, dtype=int))[task] += 1
         c = student.train(task)
         reward, score, sc = signal(task)
         teacher.update(task, reward, score)

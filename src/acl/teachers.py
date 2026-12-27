@@ -132,9 +132,14 @@ class EXP3(Teacher):
     ``use_abs`` rewards |progress|, so tasks being forgotten are also revisited.
     """
 
-    def __init__(self, n_tasks, rng, gamma: float = 0.1, use_abs: bool = True, window: int = 1000):
+    def __init__(
+        self, n_tasks, rng, gamma: float = 0.1, use_abs: bool = True, window: int = 1000, normalize: bool = True
+    ):
+        """``normalize=False`` feeds the raw reward to the update, as the 2018 code did;
+        EXP3's guarantees assume rewards in [0, 1], and large raw rewards make the
+        importance-weighted update lock onto one arm (kept only to reproduce that)."""
         super().__init__(n_tasks, rng)
-        self.gamma, self.use_abs = gamma, use_abs
+        self.gamma, self.use_abs, self.normalize = gamma, use_abs, normalize
         self.logw = np.zeros(n_tasks)
         self.norm = QuantileNormalizer(window)
 
@@ -144,7 +149,7 @@ class EXP3(Teacher):
 
     def _xhat(self, task, reward):
         r = abs(reward) if self.use_abs else reward
-        r01 = 0.5 * (self.norm(r) + 1.0)
+        r01 = 0.5 * (self.norm(r) + 1.0) if self.normalize else r
         xhat = np.zeros(self.n)
         xhat[task] = r01 / self.probs()[task]
         return xhat
@@ -268,6 +273,75 @@ class ALP(Teacher):
         self.ema_s[task] += self.slow * (score - self.ema_s[task])
 
 
+class Reinforce(Teacher):
+    """Gradient bandit / REINFORCE with a running-average baseline (Sutton & Barto, 2018,
+    sec. 2.8; Williams, 1992), the thesis' "REINFORCE" teacher:
+    ``H_a += lr (r - rbar) (1[a = A] - pi_a)``, ``pi = softmax(H)``."""
+
+    def __init__(self, n_tasks, rng, lr: float = 0.1, use_abs: bool = True, normalize: bool = True, window: int = 1000):
+        super().__init__(n_tasks, rng)
+        self.lr, self.use_abs, self.normalize = lr, use_abs, normalize
+        self.h = np.zeros(n_tasks)
+        self.rbar, self.t = 0.0, 0
+        self.norm = QuantileNormalizer(window)
+
+    def probs(self):
+        return np.exp(self.h - logsumexp(self.h))
+
+    def update(self, task, reward, score):
+        r = abs(reward) if self.use_abs else reward
+        if self.normalize:
+            r = self.norm(r)
+        self.t += 1
+        self.rbar += (r - self.rbar) / self.t
+        onehot = np.zeros(self.n)
+        onehot[task] = 1.0
+        self.h += self.lr * (r - self.rbar) * (onehot - self.probs())
+
+
+class Contextual(Teacher):
+    """One independent copy of a base teacher per student context (e.g. "has the key").
+
+    The runner calls ``choose(context)``; ``update`` goes to the copy that chose.
+    ``random_context=True`` replaces the context by a coin flip (an ablation: same
+    teacher capacity, no information). ``bases`` gives a different base teacher for
+    particular contexts, e.g. a hand-written "key task without the key, door task
+    with it" oracle: ``bases: {0: {kind: fixed, task: 0}, 1: {kind: fixed, task: 3}}``.
+    """
+
+    contextual = True
+
+    def __init__(self, n_tasks, rng, base: dict | None = None, random_context: bool = False, bases: dict | None = None):
+        super().__init__(n_tasks, rng)
+        self.base = dict(base or {"kind": "thompson"})
+        self.bases = {int(k): dict(v) for k, v in (bases or {}).items()}
+        for b in (self.base, *self.bases.values()):
+            if b.get("kind") in (None, "contextual"):
+                raise ValueError("contextual teacher needs a non-contextual base teacher kind")
+        self.random_context = random_context
+        signals = {REGISTRY[b["kind"]].default_signal for b in (self.base, *self.bases.values())} - {"none"}
+        self.default_signal = signals.pop() if len(signals) == 1 else ("none" if not signals else "self")
+        self.copies: dict = {}
+        self.ctx = None
+
+    def _copy(self, ctx):
+        if ctx not in self.copies:
+            spec = self.bases.get(ctx, self.base)
+            kw = {k: v for k, v in spec.items() if k != "kind"}
+            self.copies[ctx] = make(spec["kind"], self.n, self.rng, **kw)
+        return self.copies[ctx]
+
+    def choose(self, context=None):
+        self.ctx = int(self.rng.integers(2)) if self.random_context else context
+        return self._copy(self.ctx).choose()
+
+    def probs(self):
+        return self._copy(self.ctx).probs()
+
+    def update(self, task, reward, score):
+        self._copy(self.ctx).update(task, reward, score)
+
+
 REGISTRY = {
     "uniform": Uniform,
     "fixed": Fixed,
@@ -277,6 +351,8 @@ REGISTRY = {
     "online": OnlineEpsGreedy,
     "thompson": ThompsonWindow,
     "alp": ALP,
+    "reinforce": Reinforce,
+    "contextual": Contextual,
 }
 
 

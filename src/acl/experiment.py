@@ -23,6 +23,7 @@ def _jobs(cfg: dict) -> list[dict]:
         "n_eval": int(cfg.get("n_eval", 20)),
         "n_signal_eval": int(cfg.get("n_signal_eval", 5)),
         "target": int(cfg.get("target", -1)),
+        "signal_window": int(cfg.get("signal_window", 2)),
     }
     return [{**common, "teacher_spec": t, "seed": int(s)} for t in cfg["teachers"] for s in cfg.get("seeds", [0])]
 
