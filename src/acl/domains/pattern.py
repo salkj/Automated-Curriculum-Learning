@@ -34,7 +34,8 @@ def sample_sequences(rng, n, n_blocks, block_len, beta):
     beta = np.asarray(beta, dtype=float)
     b = rng.dirichlet(beta, size=(n, n_blocks))  # (n, B, 3)
     u = rng.random((n, n_blocks, block_len, 1))
-    sym = (u > np.cumsum(b, -1)[:, :, None, :]).sum(-1)  # inverse-CDF sampling
+    # inverse-CDF sampling (capped at 2 in case rounding leaves the cumsum just below u)
+    sym = np.minimum((u > np.cumsum(b, -1)[:, :, None, :]).sum(-1), 2)
     seq = np.concatenate([sym, np.full((n, n_blocks, 1), 3)], axis=2)
     return seq.reshape(n, -1)
 

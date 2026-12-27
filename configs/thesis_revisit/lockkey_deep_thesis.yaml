@@ -1,12 +1,13 @@
 # Deep lock and key with the 2018 rules (shaping, door +5, key unobserved, evaluations change
 # the inventory). Student: 3x3 raw view, 9 -> 30 -> 4 tanh, RMSProp 0.01, no target network.
+# Budget 2e5 steps (the 2018 runs had 250 episodes of 234 steps, 58,500 steps).
 name: lockkey_deep_thesis
 domain:
   kind: lockkey
   env: {rules: thesis, shaping: positive}
   student: {kind: dqn, score: raw}
-budget: 1000000.0
-eval_every: 50000.0
+budget: 200000.0
+eval_every: 10000.0
 n_eval: 1
 n_signal_eval: 1
 threshold: 0.8

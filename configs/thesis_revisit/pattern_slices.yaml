@@ -2,7 +2,8 @@
 # Dirichlet(2, 1.3, 1.3) block sequence, so the tasks are identically distributed and no
 # curriculum can matter. LSTM 32 -> dense 64 -> 4, Adam 0.01, batches of 100. Score =
 # fraction of the gap between a uniform guess and the Bayes-optimal predictor closed, on
-# fixed held-out sets. Budget in training sequences.
+# fixed held-out sets. Budget in training sequences. The "as in thesis" teachers use
+# rescaled rewards, as the 2018 pattern code did (percentile-normalised loss decrease).
 name: pattern_slices
 domain: {kind: pattern, student: {tasks: slices}}
 budget: 200000.0

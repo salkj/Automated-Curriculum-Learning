@@ -54,19 +54,31 @@ def summarise(d: Path, baseline: str = "uniform", train_x: bool = False) -> str:
     by = defaultdict(list)
     for r in runs:
         by[r["teacher"]].append(r)
+
+    def last(r):
+        """The final log; for the training-budget table, the last log within the cap.
+
+        A run's final log can lie a few steps past the nominal budget (an episode is not cut),
+        so the budget table takes it as is rather than filtering by the budget.
+        """
+        if not train_x:
+            return r["curve"][-1]
+        ok = [c for c in r["curve"] if c["budget"] <= budget]
+        return ok[-1] if ok else r["curve"][0]
+
     rows = {}
     for t, rs in by.items():
         tgt = {r["seed"]: run_metrics(r, budget, thr, "target")["auc"] for r in rs}
         mean = {r["seed"]: run_metrics(r, budget, thr, "mean")["auc"] for r in rs}
-        final = np.mean([r["curve"][-1]["scores"] for r in rs], axis=0)
-        counts = np.sum([r["curve"][-1]["counts"] for r in rs], axis=0).astype(float)
+        final = np.mean([last(r)["scores"] for r in rs], axis=0)
+        counts = np.sum([last(r)["counts"] for r in rs], axis=0).astype(float)
         rows[t] = {
             "n": len(rs),
             "tgt": tgt,
             "mean": mean,
             "final": final,
-            "share": counts / counts.sum(),
-            "tgt_final": float(np.mean([r["curve"][-1]["target"] for r in rs])),
+            "share": counts / max(counts.sum(), 1.0),
+            "tgt_final": float(np.mean([last(r)["target"] for r in rs])),
         }
     others = [t for t in rows if t != baseline]
     for key in ("tgt", "mean"):

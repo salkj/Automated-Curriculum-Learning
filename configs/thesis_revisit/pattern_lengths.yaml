@@ -1,6 +1,7 @@
-# Pattern recognition with tasks that differ: sequence lengths 2, 4, 8, 16, 32 blocks of 20
-# symbols (each block a fresh Dirichlet draw, separated by a reset symbol). Target = the
-# longest sequences.
+# Pattern recognition with tasks that differ: one block of 2, 4, 8, 16 or 32 symbols (a
+# fresh Dirichlet draw), then the reset symbol. Target = the longest block. The budget
+# counts sequences, so a target sequence holds more symbols than a short one.
+# The "as in thesis" teachers use rescaled rewards, as the 2018 pattern code did.
 name: pattern_lengths
 domain: {kind: pattern, student: {tasks: lengths}}
 budget: 500000.0

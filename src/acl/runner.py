@@ -181,7 +181,8 @@ def run(
         # one-shot teaching (thesis sec. "Teaching Arbitrary Student Agents"): the teacher
         # first learns with a different student, on its own streams and budget (not
         # charged to this run), and is then frozen; ``frozen_epsilon`` sets its exploration
-        # from then on (the 2018 code used 0)
+        # from then on (the 2018 code used 0). The teacher keeps its state (the recent
+        # rewards of the pretraining student, refilled within ``history`` steps).
         pre = teacher_spec["pretrain"]
         pre_ss = ss.spawn(1)[0]
         a, b = pre_ss.spawn(2)

@@ -272,6 +272,58 @@ All lock-and-key numbers below (30 seeds) come from commit `add2c7f` with a clea
   seeds, the thesis' EXP3 (0.046, near-uniform choices) loses in all 6; with 6 pairs
   the smallest Holm-corrected p is 0.094, so none is significant.
 
+The remaining thesis experiments were rerun with the code of commit `8ac79a7` (configs
+`hallway_*`, `spiral_*`, `lockkey_deep_*`, `oneshot_hallway_fixed`, `pattern_*`; 10 to 30
+seeds). Most runs were made from the working tree just before that commit; three
+configurations (one seed each, 29 runs) were re-run from a clean checkout and matched to
+the last digit. `lockkey_deep_thesis` and `spiral_tabular_fixed` were run on `8ac79a7`
+with uncommitted edits to their two config files only (shorter budgets, fewer seeds and
+teachers), committed in the next commit. That commit's other changes are documentation,
+the summary script, and a cap in the pattern sampler that matters only if rounding leaves
+the cumulative probability below a uniform draw (expected far less than once in all the
+pattern runs). AUCs are over the budget, with every signal evaluation charged;
+`scripts/thesis_revisit_summary.py` also compares at equal *training* budget.
+
+* **The 2018 reward rules again leave little to teach.** Value iteration shows that the
+  2018 shaping makes hovering optimal in the deep long hallway and the spiral, but not
+  in the tabular long hallway, where the depth-first distances (which *grow* towards
+  each goal on the start side) leave almost no shaping on the approach. Even there, no
+  teacher produced a tabular student that reliably reaches the farthest goal (REINFORCE
+  ends with it in 2 of 30 seeds, uniform in none; not significant); REINFORCE as in 2018
+  concentrated on the nearest goals and raised the mean score over goals
+  (REINFORCE +0.154 mean-over-goals AUC, Holm p = 0.001). No deep student under 2018
+  rules learnt any goal reliably.
+* **Long hallway, fixed rules.** Tabular, one Q-table: no teacher reaches the far goal
+  significantly more often than uniform (target-only and the manual curriculum end with
+  it reached in 2 of 30 seeds, uniform in none); ALP and TSCL online raise the mean over goals (+0.114, +0.099, Holm
+  p ≤ 3.1e-6) by staying on the two nearest. With the task in the state, uniform is best
+  on the mean over goals. Deep student: through a 3x3 window the corridor looks the
+  same everywhere, so one policy ("go right") serves every goal; uniform is best (target
+  AUC 0.835), every teacher is lower (eight of ten learned teachers significantly), and
+  at equal training budget (the first 37% of the budget) no learned teacher differs
+  significantly. Signal teachers spend about half their budget evaluating, but that is
+  not the whole deficit: ALP, whose signal is free, is also lower.
+* **Spiral.** No teacher produced a student (deep, 3x3 view) that reaches the innermost
+  goal under either rules. Under fixed rules TSCL online raises the mean over goals a
+  little (+0.029, Holm p = 0.012), by staying on the three nearest goals. A tabular
+  student (not a 2018 experiment) reached the innermost goal only under the manual
+  near-to-far curriculum, in 3 of 10 seeds; ALP, TSCL online and the 2018 EXP3 stay on
+  the nearest goals and lower the mean over goals (−0.041 to −0.056, Holm p ≤ 0.041).
+* **Deep lock and key.** The 2018 3x3-view DQN student learns no task in 10⁶ steps
+  under fixed rules, even with the oracle: most of the open room looks identical
+  through the window. Under 2018 rules (2·10⁵ steps, the four 2018 teachers) no student
+  reaches the door goal in any evaluation either.
+* **One-shot teaching** (deep long hallway): a Hyper-DQN teacher pretrained with one
+  student and frozen teaches a different student (one more hidden layer) *worse* than
+  uniform (−0.20 to −0.26 target AUC, Holm p ≤ 4.1e-4), and no better than a Hyper-DQN
+  teacher learning online with it. Every teacher is below uniform in that domain, so it
+  cannot show positive transfer.
+* **Pattern recognition.** The ten 2018 tasks are identical: every teacher whose signal
+  is free trains exactly the same network. With tasks of different block lengths
+  (2–32), training only on the target is best (target AUC 0.898 vs 0.578 uniform); the
+  2018 teachers beat uniform only by drifting towards the target. (The budget counts
+  sequences, and a target sequence is the longest; that is not separated from the order.)
+
 `python scripts/thesis_revisit_tables.py RESULTS_DIR` prints choice shares, final
 per-task scores and choice probabilities given the key state; `scripts/thesis_revisit_figures.py` draws the curves and AUC bars used
 in the revised thesis.
@@ -333,4 +385,12 @@ been run yet.
   and ALP beats uniform;
 * the statistics helpers;
 * addition-data correctness and a small LSTM learning one-digit addition;
+* the long-hallway and spiral maps, goals and horizons of the 2018 code, the ported
+  depth-first distances, and which 2018 reward rules make the optimal policy reach
+  its goals;
+* the NumPy MLP's gradient against finite differences and its RMSProp step, the DQN
+  (learning a two-state chain, target-network syncing), the 2018 3x3 views, the
+  Hyper-DQN teacher learning to pick a rewarding task, and one-shot teaching (frozen
+  teacher, reproducible, pretraining not charged);
+* the pattern task's block structure and its Bayes-optimal cross-entropy;
 * the CLI end to end.

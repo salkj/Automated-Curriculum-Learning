@@ -1,6 +1,7 @@
 # Spiral, fixed rules, tabular student with one Q-table for all goals (task not observed,
 # as the thesis' tabular students). Far goals are hard to find by exploration alone; the
 # corridor is two cells wide, so a route to a far goal can bypass the near ones.
+# Not a 2018 experiment (the 2018 spiral used only the deep student); 10 seeds, 6 teachers.
 name: spiral_tabular_fixed
 domain:
   kind: thesis_grids
@@ -12,23 +13,16 @@ n_eval: 3
 n_signal_eval: 1
 threshold: 0.8
 baseline: uniform
-seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 teachers:
 - {kind: uniform}
 - {kind: fixed, task: 9, label: target-only}
 - {kind: exp3, gamma: 0.2, normalize: false, signal: self, signal_window: 5, label: 'exp3 as in thesis (raw, window 5)'}
-- {kind: reinforce, lr: 0.1, normalize: false, signal: self, signal_window: 5, label: 'reinforce as in thesis (raw, window 5)'}
-- {kind: dqn, alg: dqn, signal: self, signal_window: 5, label: 'hyper-dqn as in thesis (raw, window 5)'}
-- {kind: dqn, alg: sarsa, signal: self, signal_window: 5, label: 'neural-sarsa as in thesis (raw, window 5)'}
-- {kind: dqn, alg: dqn, signal: target, signal_window: 5, label: 'hyper-dqn (target, raw, window 5)'}
 - kind: manual
   order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
   threshold: 0.8
   mix: 0.2
   signal: self
   label: manual near->far +20% (self)
-- {kind: exp3, gamma: 0.1, signal: self, label: exp3 (self)}
 - {kind: online, lr: 0.1, epsilon: 0.1, signal: self, label: tscl-online (self)}
-- {kind: thompson, window: 10, signal: self, label: tscl-sampling (self)}
 - {kind: alp, signal: train, label: alp (train)}
-- {kind: dqn, alg: dqn, normalize: true, signal: self, label: 'hyper-dqn (self, normalized)'}

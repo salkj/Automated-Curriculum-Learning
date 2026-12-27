@@ -299,8 +299,9 @@ class TabularStudent(GridStudent):
 
 
 class DQNStudent(GridStudent):
-    """A network on the 3x3 view (2018 deep student: 9 -> 30 -> 4 tanh, RMSProp 0.01,
-    epsilon 0.1, 25 replayed transitions per step). ``obs_scale`` multiplies the view
+    """A network on the 3x3 view (2018 deep student: 9 -> 30 -> 4 tanh in the spiral,
+    9 -> 100 -> 4 ReLU in the long hallway; RMSProp 0.01, epsilon 0.1, 25 replayed
+    transitions per step). ``obs_scale`` multiplies the view
     (1 = the raw 2018 layout values), ``reward_scale`` the rewards it learns from, and
     ``target_sync > 0`` adds a target network (2018: none)."""
 

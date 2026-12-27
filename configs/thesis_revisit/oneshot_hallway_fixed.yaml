@@ -1,6 +1,6 @@
 # One-shot teaching (thesis "Teaching Arbitrary Student Agents"), on the deep long hallway with
 # fixed rules, where the deep student can learn: a hyper-DQN teacher is trained for 1e5 steps
-# with a 9 -> 100 -> 4 ReLU student, frozen (no exploration, no learning), then teaches a
+# with a 9 -> 100 -> 4 ReLU student, frozen (no learning; epsilon 0.1, or 0 as in 2018), then teaches a
 # different student, 9 -> 30 -> 30 -> 4 tanh, whose budget alone is counted. Compared with
 # the same teacher learning online, uniform, target-only and a manual near->far order.
 name: oneshot_hallway_fixed

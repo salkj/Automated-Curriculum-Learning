@@ -1,9 +1,12 @@
 """A small NumPy multilayer perceptron for Q-learning, as in the thesis' deep agents.
 
 The 2018 students and "Hyper" teachers were one-hidden-layer TensorFlow networks
-(e.g. 9 -> 30 -> 4 with tanh for the student, ``n_tasks * 5 -> 100 -> n_tasks`` with
-ReLU for the teacher), initialised uniformly in [-0.05, 0.05] and trained with RMSProp
-(TF1 defaults: decay 0.9, epsilon 1e-10) on the squared TD error of the chosen action.
+(9 -> 30 -> 4 tanh students in lock and key and the spiral, 9 -> 100 -> 4 ReLU in the
+long hallway; ``n_tasks * 5 -> 100 -> n_tasks`` ReLU teachers), initialised uniformly in
+[-0.05, 0.05] and trained with RMSProp (decay 0.9, epsilon 1e-10) on the squared TD error
+of the chosen action. One difference: TF1's RMSProp starts its mean-square accumulator
+at 1, this one at 0, so the first few dozen updates here are larger (close to
+``lr * sign(g)``).
 Networks this small are faster in NumPy than in a deep-learning framework, and NumPy
 keeps runs bit-for-bit reproducible from the seed.
 """
