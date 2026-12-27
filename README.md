@@ -189,47 +189,68 @@ Holm-adjusted Wilcoxon p-value. `(train)` and `(self)` name the signal.
 | manual (train) | 0.131 [0.087, 0.180] | −0.320 | 2e-8 |
 | exp3 (target) / exp3 (mean) | 0.119 / 0.000 | −0.33 / −0.45 | 2e-8 |
 
-### Revisiting the thesis experiments (`configs/thesis_revisit/`, 30 seeds)
+### Revisiting the thesis experiments (`configs/thesis_revisit/`)
 
 `LockKey` reproduces the thesis' lock-and-key map, goals, goal values (key 10,
 distractors 1, door goal 100), discount, 234-step episodes and key mechanics. The
 target is the thesis' objective: key task, then door task, from the start without the
 key (score = product of the two scores).
 
+All lock-and-key numbers below (30 seeds) come from commit `add2c7f` with a clean tree.
+
 * **Thesis reward rules.** Value iteration shows that the optimal policy under the
   thesis' positive shaping `R·e^{-d}` hovers next to each goal instead of reaching
   it; negative shaping makes bumping a wall optimal; without shaping the `+5` door
   reward makes walking along the door cells better than the door goal. Trained for
   10⁶ steps, no teacher (oracle included) produced a student that reaches the key,
-  the door goal or the target: final scores 0.00 under both shapings.
+  the door goal or the target under either shaping (final scores 0.00). Without
+  shaping the door goal and target are never reached and the key only in a few seeds
+  (final key score 0.13 for the thesis' EXP3, 0.03 uniform, 0.00 oracle).
+  Letting the student observe the key (`lockkey_thesis_rewards_none_key_observed.yaml`)
+  raises the final key score to 0.96 (oracle) / 0.56 (uniform) / 0.46 (EXP3), but
+  the target is never reached and the door goal almost never (final door score ≤ 0.01
+  on average; above zero in 4 of 30 seeds under uniform and under EXP3, none under
+  the oracle): the unobserved key was the main obstacle for the key task, and the `+5`
+  door reward (which makes finishing the door task suboptimal) the likely one for the
+  door task.
 * **Why the thesis' teachers liked the key task.** Under the thesis rules, raw-reward
   EXP3 puts 70% of its choices on the key task and raw REINFORCE 82%, while the
-  student learns nothing. With all goal values equal this falls to 55–58%; with
-  rescaled rewards EXP3 stays near uniform (29–30%). Reward scale and shaping, not
-  learning progress.
+  student never learns to reach any goal. With all goal values equal this falls to 55–58% (still
+  about twice uniform, so goal values are only part of it); with rescaled rewards
+  EXP3 stays near uniform (29–30%). Not evidence of learning progress.
 * **Fixed rules, one Q-table for all goals** (`lockkey_teachers.yaml`, 15 teachers,
   budget 10⁶ steps):
 
   | teacher | target AUC | ΔAUC vs uniform | Holm p |
   |---|---|---|---|
-  | oracle (key if no key, else door) | 0.934 [0.917, 0.948] | **+0.909** | 2e-5 |
-  | ctx alp (train) | 0.110 [0.059, 0.168] | +0.085 [0.034, 0.143] | 0.17 |
-  | tscl-sampling, ctx exp3, exp3, reinforce (self) | 0.032–0.036 | ≤ +0.011 | 1 |
+  | oracle (key if no key, else door) | 0.970 [0.965, 0.973] | **+0.945** | 2e-5 |
+  | ctx alp (train) | 0.110 [0.059, 0.168] | +0.085 [0.034, 0.143] | 0.16 |
+  | manual key→door (self) | 0.059 [0.042, 0.077] | **+0.034** [0.014, 0.054] | 0.04 |
+  | exp3, ctx tscl-sampling, tscl-sampling (self) | 0.029–0.033 | ≤ +0.008 | 1 |
   | uniform | 0.025 [0.013, 0.039] | – | – |
-  | manual key→door | 0.023 | −0.002 | 1 |
-  | exp3 as in thesis (raw, window 5) | 0.011 | −0.014 | 0.24 |
-  | target-only (door) | 0.007 | −0.018 | 0.94 |
+  | other learned teachers (incl. exp3 as in thesis, 0.017) | 0.010–0.020 | −0.014 to −0.005 | ≥ 0.57 |
+  | target-only (door) | 0.007 | −0.018 | 1 |
 
   Sequencing matters enormously, but no learned teacher finds it: none differs from
   uniform after Holm correction. The contextual ALP teacher (one copy per "holds the
-  key") is the closest and the only one whose choices clearly depend on the key.
+  key") is the closest and the only one that picks the door task much more often
+  with the key than without (42% vs 3% of its choices, pooled over seeds). The hand-written key→door curriculum is significantly better than uniform but
+  far below the oracle.
 * **Task in the state** (`lockkey_task_in_state.yaml`): when the student observes
-  which task it is on, uniform sampling (0.941) is as good as the oracle (0.935) and
-  every teacher; EXP3 is slightly worse (−0.019, Holm p = 0.02). The curriculum only
-  mattered because the four goals shared, and overwrote, one value table.
+  which task it is on, uniform sampling (0.941) comes close to the oracle (0.970;
+  +0.029, Holm p = 0.01) and none of the six learned teachers run there differs from
+  uniform (ΔAUC between −0.015 and +0.012, all Holm p ≥ 0.25). The curriculum mattered mainly because the
+  four goals shared, and overwrote, one value table.
+* **Decimal arithmetic** (`addition.yaml`, 6 seeds, 5·10⁷ examples, run from
+  `b3534a7`; the later fix changes behaviour only for contextual teachers and the
+  lock-and-key student): no teacher gets beyond 5
+  digits, so teachers are compared on mean accuracy over the nine tasks. ALP (AUC
+  0.148) and the manual "combined" curriculum (0.123) beat uniform (0.057) in all 6
+  seeds, the thesis' EXP3 (0.046, near-uniform choices) loses in all 6; with 6 pairs
+  the smallest Holm-corrected p is 0.094, so none is significant.
 
-`python scripts/thesis_revisit_tables.py RESULTS_DIR` prints choice shares and final
-per-task scores; `scripts/thesis_revisit_figures.py` draws the curves and AUC bars used
+`python scripts/thesis_revisit_tables.py RESULTS_DIR` prints choice shares, final
+per-task scores and choice probabilities given the key state; `scripts/thesis_revisit_figures.py` draws the curves and AUC bars used
 in the revised thesis.
 
 ### What this says about the thesis' methodology
@@ -258,14 +279,14 @@ in the revised thesis.
    don't clear it once costs are counted.
 6. **Whether a curriculum can help depends on the student.** In the lock-and-key
    domain the right sequence is worth a lot to a student whose tasks interfere, and
-   nothing once they don't. A teacher should be judged against both uniform sampling
+   little once they don't. A teacher should be judged against both uniform sampling
    and, where one exists, a known good sequence: here the learned teachers come
    nowhere near the oracle.
 
-The addition domain is implemented and tested, and a 1-seed, 3·10⁷-example run
-confirms the pipeline on GPU: curricula learn the 1–3-digit tasks while target-only
-learns nothing. The full `configs/addition.yaml` (10 seeds) needs several GPU-hours
-and has not been run yet.
+The addition domain is implemented and tested. The thesis-style run
+(`configs/thesis_revisit/addition.yaml`, 6 seeds) is summarised above; the full
+`configs/addition.yaml` (10 seeds, all teachers) needs several GPU-hours and has not
+been run yet.
 
 ## Tests
 
