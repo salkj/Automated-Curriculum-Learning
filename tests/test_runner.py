@@ -148,3 +148,18 @@ def test_holm_family_keeps_no_difference_comparisons():
     assert s["vs_baseline"]["better"]["p_holm"] == pytest.approx(min(1.0, 2 * s["vs_baseline"]["better"]["p"]))
     few = analysis.summarise(runs("uniform", [0.1] * 4) + runs("better", [0.5, 0.6, 0.7, 0.8]), budget=10)
     assert "note" in few
+
+
+def test_summarise_primary_metric_selects_the_tested_auc():
+    def fake(teacher, seed, t, m):
+        return {"teacher": teacher, "seed": seed, "curve": [{"budget": 0.0, "target": t, "mean": m}]}
+
+    runs = [fake("uniform", s, 0.0, 0.5) for s in range(6)] + [
+        fake("x", s, 0.0, 0.5 + 0.01 * (s + 1)) for s in range(6)
+    ]
+    tgt = analysis.summarise(runs, 1.0)
+    mean = analysis.summarise(runs, 1.0, primary="mean")
+    assert tgt["vs_baseline"]["x"]["p"] == 1.0  # no target difference
+    assert mean["vs_baseline"]["x"]["auc_diff"][0] > 0 and mean["vs_baseline"]["x"]["p"] < 0.05
+    with pytest.raises(ValueError):
+        analysis.summarise(runs, 1.0, primary="vibes")

@@ -66,14 +66,19 @@ def holm(pvals: list[float]) -> list[float]:
     return adj.tolist()
 
 
-def summarise(runs: list[dict], budget: float, threshold: float = 0.8, baseline: str = "uniform") -> dict:
+def summarise(
+    runs: list[dict], budget: float, threshold: float = 0.8, baseline: str = "uniform", primary: str = "target"
+) -> dict:
+    """``primary`` ("target" or "mean") is the AUC used for the paired tests."""
+    if primary not in ("target", "mean"):
+        raise ValueError(f"primary must be 'target' or 'mean', not {primary!r}")
     by_teacher: dict[str, dict[int, dict]] = defaultdict(dict)
     for r in runs:
         by_teacher[r["teacher"]][r["seed"]] = {
             "target": run_metrics(r, budget, threshold, "target"),
             "mean": run_metrics(r, budget, threshold, "mean"),
         }
-    out: dict = {"threshold": threshold, "baseline": baseline, "teachers": {}}
+    out: dict = {"threshold": threshold, "baseline": baseline, "primary": primary, "teachers": {}}
     for t, seeds in by_teacher.items():
         auc = [m["target"]["auc"] for m in seeds.values()]
         fin = [m["target"]["final"] for m in seeds.values()]
@@ -96,7 +101,7 @@ def summarise(runs: list[dict], budget: float, threshold: float = 0.8, baseline:
             common = sorted(set(seeds) & set(base))
             if not common:
                 continue
-            d = np.array([seeds[s]["target"]["auc"] - base[s]["target"]["auc"] for s in common])
+            d = np.array([seeds[s][primary]["auc"] - base[s][primary]["auc"] for s in common])
             if not np.any(d != 0):
                 p = 1.0  # no evidence of a difference, but still a comparison in the family
             elif len(d) < 6:
@@ -135,7 +140,7 @@ def to_markdown(summary: dict) -> str:
     if summary.get("vs_baseline"):
         lines += [
             "",
-            f"Paired difference in target AUC vs `{summary['baseline']}` (same seeds):",
+            f"Paired difference in {summary.get('primary', 'target')} AUC vs `{summary['baseline']}` (same seeds):",
             "",
             "| teacher | pairs | ΔAUC | Wilcoxon p | Holm p |",
             "|---|---|---|---|---|",

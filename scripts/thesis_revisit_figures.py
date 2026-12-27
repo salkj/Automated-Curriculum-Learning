@@ -1,0 +1,94 @@
+"""Figures for the thesis' revisit chapter.
+
+Usage: python scripts/thesis_revisit_figures.py RESULTS_DIR OUT_DIR
+
+For each experiment directory: mean target-score curve per teacher with a 95% bootstrap
+band over seeds (on a common budget grid, last observation carried forward), and a
+horizontal bar chart of target AUC with 95% CIs.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+from acl.analysis import bootstrap_ci, run_metrics  # noqa: E402
+
+PALETTE = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#8c564b", "#e377c2", "#7f7f7f", "#17becf", "#bcbd22"]
+
+
+def curves(runs, budget, key="target", n=101):
+    grid = np.linspace(0, budget, n)
+    ys = []
+    for r in runs:
+        b = np.array([c["budget"] for c in r["curve"]])
+        y = np.array([c[key] for c in r["curve"]])
+        idx = np.clip(np.searchsorted(b, grid, side="right") - 1, 0, len(y) - 1)
+        ys.append(y[idx])
+    return grid, np.array(ys)
+
+
+def band(ys, n_boot=2000, seed=0):
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(len(ys), size=(n_boot, len(ys)))
+    means = ys[idx].mean(1)
+    return ys.mean(0), np.percentile(means, 2.5, axis=0), np.percentile(means, 97.5, axis=0)
+
+
+def main(root, out, only=None):
+    root, out = Path(root), Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    for d in sorted(p for p in root.iterdir() if (p / "runs.jsonl").exists()):
+        if only and d.name not in only:
+            continue
+        cfg = json.loads((d / "meta.json").read_text())["config"]
+        budget = float(cfg["budget"])
+        runs = defaultdict(list)
+        for line in (d / "runs.jsonl").open():
+            r = json.loads(line)
+            runs[r["teacher"]].append(r)
+        teachers = list(runs)
+        # curves: at most 10 teachers, in config order
+        fig, ax = plt.subplots(figsize=(7.5, 4.5))
+        for i, t in enumerate(teachers[:10]):
+            g, ys = curves(runs[t], budget)
+            m, lo, hi = band(ys)
+            ax.plot(g, m, color=PALETTE[i % 10], label=t, lw=1.6)
+            ax.fill_between(g, lo, hi, color=PALETTE[i % 10], alpha=0.15, lw=0)
+        ax.set_xlabel("budget (environment steps)" if "lockkey" in d.name else "budget (training examples)")
+        ax.set_ylabel("target score")
+        ax.set_ylim(-0.02, 1.02)
+        ax.legend(fontsize=7, loc="upper left", frameon=False)
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        fig.savefig(out / f"{d.name}_curves.png", dpi=160)
+        plt.close(fig)
+        # AUC bars
+        aucs = {t: [run_metrics(r, budget, 0.8)["auc"] for r in runs[t]] for t in teachers}
+        stats = {t: bootstrap_ci(np.array(v)) for t, v in aucs.items()}
+        order = sorted(teachers, key=lambda t: stats[t][0])
+        fig, ax = plt.subplots(figsize=(7.5, 0.35 * len(order) + 1.0))
+        y = np.arange(len(order))
+        m = np.array([stats[t][0] for t in order])
+        lo = np.array([stats[t][1] for t in order])
+        hi = np.array([stats[t][2] for t in order])
+        ax.barh(y, m, xerr=[m - lo, hi - m], color="#4a7ab8", ecolor="#333333", capsize=2, height=0.6)
+        ax.set_yticks(y, order, fontsize=8)
+        ax.set_xlabel("target AUC (mean, 95% bootstrap CI)")
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        fig.savefig(out / f"{d.name}_auc.png", dpi=160)
+        plt.close(fig)
+        print("wrote", d.name)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2], set(sys.argv[3:]) or None)

@@ -95,7 +95,11 @@ def report(run_dir, cfg: dict | None = None) -> Path:
     runs = analysis.load_runs(run_dir / "runs.jsonl")
     budget = float(cfg["budget"])
     summary = analysis.summarise(
-        runs, budget, threshold=float(cfg.get("threshold", 0.8)), baseline=cfg.get("baseline", "uniform")
+        runs,
+        budget,
+        threshold=float(cfg.get("threshold", 0.8)),
+        baseline=cfg.get("baseline", "uniform"),
+        primary=cfg.get("primary", "target"),
     )
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     figs = analysis.plot(runs, budget, run_dir)
