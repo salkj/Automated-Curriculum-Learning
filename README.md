@@ -324,6 +324,16 @@ pattern runs). AUCs are over the budget, with every signal evaluation charged;
   2018 teachers beat uniform only by drifting towards the target. (The budget counts
   sequences, and a target sequence is the longest; that is not separated from the order.)
 
+**What these reruns could not test.** In several experiments no student learnt the
+target under any teacher, uniform sampling included, so they say nothing either way
+about curricula: the tabular long hallway and the spiral (no student reliably reaches the
+farthest goal), the deep long hallway under 2018 rules, deep lock and key (nothing learnt
+under either rules), and decimal arithmetic beyond 5 digits. In others there was nothing
+to find: the deep hallway student under fixed rules uses one policy for every goal, the
+2018 pattern tasks are identical, and the one-shot domain has no teacher above uniform.
+Tabular lock and key is the only experiment where the target is learnable and the order
+matters (the oracle reaches 1.00); no learned teacher found that order.
+
 `python scripts/thesis_revisit_tables.py RESULTS_DIR` prints choice shares, final
 per-task scores and choice probabilities given the key state; `scripts/thesis_revisit_figures.py` draws the curves and AUC bars used
 in the revised thesis.
